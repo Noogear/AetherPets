@@ -1,0 +1,268 @@
+package com.aetherpets;
+
+import com.aether.config.core.ConfigManager;
+import com.aether.config.core.ResourceProvider;
+import com.aetherpets.action.ActionContextImpl;
+import com.aetherpets.action.ActionRegistryImpl;
+import com.aetherpets.action.ActionStateMachineImpl;
+import com.aetherpets.action.SpeciesActions;
+import com.aetherpets.api.action.*;
+import com.aetherpets.api.appearance.PetAppearance;
+import com.aetherpets.api.appearance.SkinSpec;
+import com.aetherpets.api.math.Rotation;
+import com.aetherpets.api.math.Vec3;
+import com.aetherpets.api.navigation.PetNavigator;
+import com.aetherpets.api.navigation.TargetProvider;
+import com.aetherpets.api.pet.ActivePet;
+import com.aetherpets.api.pet.PetDefinition;
+import com.aetherpets.api.pet.UserPetData;
+import com.aetherpets.appearance.EntityCapabilities;
+import com.aetherpets.appearance.MobAppearance;
+import com.aetherpets.config.MainConfig;
+import com.aetherpets.config.PluginConfig;
+import com.aetherpets.packet.EntityIdAllocator;
+import com.aetherpets.packet.MetadataSchemaRegistry;
+import com.aetherpets.packet.PacketDispatcher;
+import com.aetherpets.packet.VirtualEntityGroup;
+import com.aetherpets.reaction.OwnerGestureDetector;
+import com.aetherpets.reaction.OwnerReactionController;
+import com.aetherpets.reaction.ReactionActions;
+import com.aetherpets.runtime.BackgroundIoExecutor;
+import com.aetherpets.runtime.OwnerStateBuffer;
+import com.aetherpets.skin.SkinService;
+import com.aetherpets.skin.SkinsRestorerBridge;
+import com.aetherpets.storage.SqlUserStorage;
+import com.github.retrooper.packetevents.manager.server.ServerVersion;
+import com.github.retrooper.packetevents.protocol.entity.type.EntityType;
+import com.github.retrooper.packetevents.protocol.entity.type.EntityTypes;
+import com.github.retrooper.packetevents.protocol.player.EquipmentSlot;
+import org.bukkit.Material;
+import org.bukkit.World;
+import org.bukkit.entity.Player;
+import org.bukkit.inventory.ItemStack;
+import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+import java.nio.file.Path;
+import java.util.*;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+class FeatureExpansionTest {
+
+    private static final ResourceProvider CLASSPATH_RESOURCES =
+        path -> FeatureExpansionTest.class.getClassLoader().getResourceAsStream(path);
+
+    @BeforeAll
+    static void setupPacketEvents() {
+        TestPacketEventsBootstrap.ensureLoaded();
+    }
+
+    @Test
+    void pillar1SkinServiceDegradesGracefullyWithoutSkinsRestorerAndSupportsNamedSkins() {
+        BackgroundIoExecutor io = new BackgroundIoExecutor();
+        try {
+            SkinsRestorerBridge bridge = new SkinsRestorerBridge();
+            assertFalse(bridge.isAvailable());
+
+            SkinService skinService = new SkinService(bridge, io);
+            assertFalse(skinService.isSkinsRestorerActive());
+            assertTrue(skinService.resolveMirror(null).isEmpty());
+            assertTrue(skinService.resolveNamedAsync("url:https://example.com/skin.png").join().isEmpty());
+
+            assertInstanceOf(SkinSpec.Named.class, SkinSpec.named("name:Notch"));
+        } finally {
+            io.shutdown(2L);
+        }
+    }
+
+    @Test
+    void pillar2EquipmentCapabilityResolvesValidSlotsAndPersistsCustomEquipment(@TempDir Path tempDir) {
+        assertEquals(Optional.of(EquipmentSlot.HELMET),
+            EntityCapabilities.resolveTargetSlot(EntityTypes.PLAYER, Material.DIAMOND_HELMET));
+        assertEquals(Optional.of(EquipmentSlot.CHEST_PLATE),
+            EntityCapabilities.resolveTargetSlot(EntityTypes.ARMOR_STAND, Material.ELYTRA));
+        assertEquals(Optional.of(EquipmentSlot.MAIN_HAND),
+            EntityCapabilities.resolveTargetSlot(EntityTypes.ALLAY, Material.POPPY));
+        assertEquals(Optional.of(EquipmentSlot.BODY),
+            EntityCapabilities.resolveTargetSlot(EntityTypes.WOLF, Material.WOLF_ARMOR));
+        assertEquals(Optional.of(EquipmentSlot.MAIN_HAND),
+            EntityCapabilities.resolveTargetSlot(EntityTypes.ITEM_DISPLAY, Material.AMETHYST_SHARD));
+        assertTrue(EntityCapabilities.resolveTargetSlot(EntityTypes.BEE, Material.DIAMOND_SWORD).isEmpty());
+
+        BackgroundIoExecutor io = new BackgroundIoExecutor();
+        MainConfig.DatabaseSettings settings = new MainConfig.DatabaseSettings(
+            MainConfig.DatabaseType.SQLITE, "localhost", 3306, "aetherpets", "root", "",
+            "aetherpets_", false, true, 4, 1200L
+        );
+        SqlUserStorage storage = new SqlUserStorage(tempDir.toFile(), settings, io.executor());
+        try {
+            storage.init().join();
+            UUID uuid = UUID.randomUUID();
+            UserPetData data = storage.load(uuid, "allay").join();
+            data.setCustomEquipment("MAIN_HAND", "TEST_BASE64_PAYLOAD");
+            data.setCustomEquipment("HELMET", "HELMET_BASE64_PAYLOAD");
+            storage.save(data).join();
+
+            UserPetData reloaded = storage.load(uuid, "allay").join();
+            assertEquals("TEST_BASE64_PAYLOAD", reloaded.customEquipment("MAIN_HAND"));
+            assertEquals("HELMET_BASE64_PAYLOAD", reloaded.customEquipment("HELMET"));
+        } finally {
+            storage.close();
+            io.shutdown(2L);
+        }
+    }
+
+    @Test
+    void pillar3ExpandedSpeciesActionsAndTimelineRollbackWorkCleanly() {
+        ActionRegistryImpl registry = new ActionRegistryImpl();
+        ActionRegistryImpl.registerBuiltins(registry);
+
+        EntityType[] newSpecies = {
+            EntityTypes.PANDA, EntityTypes.AXOLOTL, EntityTypes.BREEZE, EntityTypes.FROG,
+            EntityTypes.PUFFERFISH, EntityTypes.SHULKER, EntityTypes.ENDERMAN, EntityTypes.IRON_GOLEM,
+            EntityTypes.EVOKER, EntityTypes.BLAZE, EntityTypes.GHAST, EntityTypes.VEX,
+            EntityTypes.PIGLIN, EntityTypes.CAMEL, EntityTypes.GOAT
+        };
+        for (EntityType type : newSpecies) {
+            PetAction special = registry.createForEntity("special", type).orElse(null);
+            assertNotNull(special, "Missing special route for " + type.getName());
+            assertNotEquals("celebrate", special.id(), "Expected species override for " + type.getName());
+        }
+
+        // Verify PufferPuff TimelineAction sets PUFFERFISH_STATE and cleans up after completion
+        MetadataSchemaRegistry schema = new MetadataSchemaRegistry(ServerVersion.V_1_21_4);
+        VirtualEntityGroup group = new VirtualEntityGroup(
+            new EntityIdAllocator(), schema, new PacketDispatcher(), EntityTypes.PUFFERFISH
+        );
+        StubPet pufferPet = new StubPet(new MobAppearance(
+            "mob", EntityTypes.PUFFERFISH, 1.0, 0.35, true, List.of(), Map.of()
+        ));
+        ActionStateMachineImpl fsm = new ActionStateMachineImpl(
+            new ActionContextImpl(pufferPet, group, false, null), false
+        );
+
+        assertTrue(fsm.play(SpeciesActions.pufferPuff()));
+        assertEquals(1, group.primary().metadata().getRawValue(MetadataSchemaRegistry.PUFFERFISH_STATE));
+        for (int i = 0; i < 15; i++) {
+            fsm.tick();
+        }
+        assertEquals(2, group.primary().metadata().getRawValue(MetadataSchemaRegistry.PUFFERFISH_STATE));
+        for (int i = 0; i < 45; i++) {
+            fsm.tick();
+        }
+        assertTrue(fsm.getCurrentAction().isEmpty());
+        assertNull(group.primary().metadata().getRawValue(MetadataSchemaRegistry.PUFFERFISH_STATE));
+    }
+
+    @Test
+    void pillar4GestureDetectorAndReactionControllerRespondPolymorphically(@TempDir Path tempDir) {
+        // 1. Head nod & shake recognition
+        OwnerGestureDetector detector = new OwnerGestureDetector();
+        assertEquals(OwnerGestureDetector.Gesture.NONE, detector.sample(0f, 0f));
+        assertEquals(OwnerGestureDetector.Gesture.NONE, detector.sample(0f, 16f));
+        assertEquals(OwnerGestureDetector.Gesture.NONE, detector.sample(0f, -16f));
+        assertEquals(OwnerGestureDetector.Gesture.NOD, detector.sample(0f, 16f));
+
+        // Cooldown prevents immediate double-trigger
+        assertEquals(OwnerGestureDetector.Gesture.NONE, detector.sample(35f, 0f));
+        for (int i = 0; i < 55; i++) {
+            detector.sample(0f, 0f);
+        }
+        assertEquals(OwnerGestureDetector.Gesture.NONE, detector.sample(30f, 0f));
+        assertEquals(OwnerGestureDetector.Gesture.NONE, detector.sample(-30f, 0f));
+        assertEquals(OwnerGestureDetector.Gesture.SHAKE, detector.sample(30f, 0f));
+
+        // 2. Reaction controller sustained debounce + release + impulse preemption
+        ActionRegistryImpl registry = new ActionRegistryImpl();
+        ActionRegistryImpl.registerBuiltins(registry);
+
+        MetadataSchemaRegistry schema = new MetadataSchemaRegistry(ServerVersion.V_1_21_4);
+        VirtualEntityGroup wolfGroup = new VirtualEntityGroup(
+            new EntityIdAllocator(), schema, new PacketDispatcher(), EntityTypes.WOLF
+        );
+        StubPet wolfPet = new StubPet(new MobAppearance(
+            "mob", EntityTypes.WOLF, 1.0, 0.68, true, List.of(), Map.of()
+        ));
+        ActionStateMachineImpl fsm = new ActionStateMachineImpl(
+            new ActionContextImpl(wolfPet, wolfGroup, false, null), false
+        );
+
+        OwnerReactionController controller = new OwnerReactionController(registry, fsm, EntityTypes.WOLF);
+        MainConfig.ReactionSettings cfg = new MainConfig.ReactionSettings(true, 3, 20, true, true);
+        OwnerStateBuffer.OwnerState state = new OwnerStateBuffer.OwnerState();
+        state.alive = true;
+        state.hidden = false;
+
+        // Holding sneak for < holdTicks must not fire yet
+        state.stateFlags = OwnerStateBuffer.FLAG_SNEAKING;
+        controller.tick(state, 0, cfg);
+        controller.tick(state, 0, cfg);
+        assertTrue(fsm.getCurrentAction().isEmpty());
+
+        // 3rd tick meets holdTicks -> wolf starts REACT_REST
+        controller.tick(state, 0, cfg);
+        assertTrue(fsm.getCurrentAction().isPresent());
+        assertEquals(ReactionActions.REACT_REST, fsm.getCurrentAction().get().id());
+        assertEquals(ActionCategory.REACTION, fsm.getCurrentAction().get().category());
+
+        // Releasing sneak stops sustained reaction immediately
+        state.stateFlags = 0;
+        controller.tick(state, 0, cfg);
+        assertTrue(fsm.getCurrentAction().isEmpty());
+
+        // Consume impulse triggers Wolf begging (WOLF_BEGGING metadata set)
+        controller.tick(state, OwnerStateBuffer.PULSE_CONSUME, cfg);
+        assertTrue(fsm.getCurrentAction().isPresent());
+        assertEquals(ReactionActions.REACT_BEG, fsm.getCurrentAction().get().id());
+        assertEquals(Boolean.TRUE, wolfGroup.primary().metadata().getRawValue(MetadataSchemaRegistry.WOLF_BEGGING));
+
+        // Also validate new config defaults load cleanly
+        ConfigManager cm = PluginConfig.createConfigManager();
+        PluginConfig loadedCfg = new PluginConfig(cm, tempDir, CLASSPATH_RESOURCES, d -> {}, msg -> {});
+        assertTrue(loadedCfg.main().interaction().equipEnabled());
+        assertEquals(MainConfig.EquipMode.COSMETIC, loadedCfg.main().interaction().equipMode());
+        assertTrue(loadedCfg.main().reactions().enabled());
+    }
+
+    private static final class StubPet implements ActivePet {
+        private final PetAppearance appearance;
+        private final PetNavigator navigator = new PetNavigator() {
+            private TargetProvider provider = p -> Optional.empty();
+            @Override public TargetProvider getTargetProvider() { return provider; }
+            @Override public void setTargetProvider(TargetProvider p) { this.provider = p; }
+            @Override public void resetToDefaultTarget() {}
+            @Override public Vec3 getCurrentVelocity() { return Vec3.ZERO; }
+            @Override public boolean isStuck() { return false; }
+            @Override public boolean isOwnerStationary() { return true; }
+            @Override public int getOwnerStationaryTicks() { return 0; }
+        };
+
+        StubPet(PetAppearance appearance) {
+            this.appearance = appearance;
+        }
+
+        @Override public UUID ownerUuid() { return UUID.randomUUID(); }
+        @Override public Player owner() { return null; }
+        @Override public PetDefinition definition() { return null; }
+        @Override public PetAppearance appearance() { return appearance; }
+        @Override public World world() { return null; }
+        @Override public Vec3 physicsPosition() { return Vec3.ZERO; }
+        @Override public Vec3 renderPosition() { return Vec3.ZERO; }
+        @Override public Rotation rotation() { return Rotation.ZERO; }
+        @Override public boolean isSpawned() { return true; }
+        @Override public int primaryEntityId() { return 1; }
+        @Override public Integer hitboxEntityId() { return null; }
+        @Override public Set<UUID> viewers() { return Set.of(); }
+        @Override public PetNavigator navigator() { return navigator; }
+        @Override public ActionStateMachine actionMachine() { return null; }
+        @Override public void setNickname(String nickname, boolean visible) {}
+        @Override public void setCustomEquipment(EquipmentSlot slot, ItemStack item) {}
+        @Override public void clearCustomEquipment() {}
+        @Override public boolean playAction(PetAction action) { return false; }
+        @Override public boolean stopAction(String actionId) { return false; }
+        @Override public void teleport(World world, Vec3 position) {}
+        @Override public void despawn() {}
+    }
+}

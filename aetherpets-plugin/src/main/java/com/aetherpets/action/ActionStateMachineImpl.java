@@ -1,0 +1,186 @@
+package com.aetherpets.action;
+
+import com.aetherpets.api.action.*;
+import com.aetherpets.api.event.PetActionEndEvent;
+import com.aetherpets.api.event.PetActionStartEvent;
+import org.bukkit.Bukkit;
+import org.jetbrains.annotations.Nullable;
+
+import java.util.Optional;
+import java.util.function.BooleanSupplier;
+import java.util.function.Consumer;
+
+/**
+ * Priority-preempting state machine managing one active {@link PetAction} with clean metadata,
+ * equipment, and target-provider rollback on completion, cancellation, or preemption.
+ */
+public final class ActionStateMachineImpl implements ActionStateMachine {
+
+    private final ActionContextImpl context;
+    private final boolean emitBukkitEvents;
+    private final Consumer<Runnable> syncDispatcher;
+    private final Consumer<Runnable> loopDispatcher;
+    private final BooleanSupplier onLoopThread;
+
+    private volatile @Nullable PetAction currentAction;
+    private int elapsedTicks;
+
+    public ActionStateMachineImpl(ActionContextImpl context, boolean emitBukkitEvents) {
+        this(context, emitBukkitEvents, Runnable::run, Runnable::run, () -> false);
+    }
+
+    public ActionStateMachineImpl(
+        ActionContextImpl context,
+        boolean emitBukkitEvents,
+        Consumer<Runnable> syncDispatcher,
+        Consumer<Runnable> loopDispatcher,
+        BooleanSupplier onLoopThread
+    ) {
+        this.context = context;
+        this.emitBukkitEvents = emitBukkitEvents;
+        this.syncDispatcher = syncDispatcher;
+        this.loopDispatcher = loopDispatcher;
+        this.onLoopThread = onLoopThread;
+    }
+
+    public ActionContextImpl context() {
+        return context;
+    }
+
+    @Override
+    public boolean play(PetAction action) {
+        if (action == null) {
+            return false;
+        }
+        PetAction active = this.currentAction;
+        if (active != null && action.priority() < active.priority()) {
+            return false;
+        }
+
+        if (emitBukkitEvents) {
+            if (onLoopThread.getAsBoolean()) {
+                if (PetActionStartEvent.getHandlerList().getRegisteredListeners().length > 0) {
+                    // Marshal Bukkit start event to the owner's EntityScheduler only when listeners exist
+                    syncDispatcher.accept(() -> {
+                        PetActionStartEvent event = new PetActionStartEvent(context.pet(), action);
+                        Bukkit.getPluginManager().callEvent(event);
+                        if (!event.isCancelled()) {
+                            loopDispatcher.accept(() -> startActionImmediate(action));
+                        }
+                    });
+                    return true;
+                }
+            } else {
+                PetActionStartEvent event = new PetActionStartEvent(context.pet(), action);
+                Bukkit.getPluginManager().callEvent(event);
+                if (event.isCancelled()) {
+                    return false;
+                }
+                loopDispatcher.accept(() -> startActionImmediate(action));
+                return true;
+            }
+        }
+
+        if (!onLoopThread.getAsBoolean()) {
+            loopDispatcher.accept(() -> startActionImmediate(action));
+            return true;
+        }
+
+        startActionImmediate(action);
+        return true;
+    }
+
+    private void startActionImmediate(PetAction action) {
+        PetAction active = this.currentAction;
+        if (active != null && action.priority() < active.priority()) {
+            return;
+        }
+        if (active != null) {
+            stopCurrentInternal(StopReason.PREEMPTED);
+        }
+        currentAction = action;
+        elapsedTicks = 0;
+        action.onStart(context);
+    }
+
+    @Override
+    public boolean stop(String actionId) {
+        if (currentAction != null && currentAction.id().equalsIgnoreCase(actionId)) {
+            stopCurrentInternal(StopReason.CANCELLED);
+            return true;
+        }
+        return false;
+    }
+
+    @Override
+    public void stopCategory(ActionCategory category) {
+        if (currentAction != null && currentAction.category() == category) {
+            stopCurrentInternal(StopReason.CANCELLED);
+        }
+    }
+
+    @Override
+    public void stopCurrent() {
+        if (currentAction != null) {
+            stopCurrentInternal(StopReason.CANCELLED);
+        }
+    }
+
+    public void shutdown() {
+        if (currentAction != null) {
+            stopCurrentInternal(StopReason.DESPAWNED);
+        }
+    }
+
+    @Override
+    public Optional<PetAction> getCurrentAction() {
+        return Optional.ofNullable(currentAction);
+    }
+
+    public boolean hasAnyActiveAction() {
+        return currentAction != null;
+    }
+
+    public @Nullable PetAction currentActionDirect() {
+        return currentAction;
+    }
+
+    public boolean isBlockingMovement() {
+        return currentAction != null && currentAction.isBlockingMovement();
+    }
+
+    public void tick() {
+        context.beginFrame();
+        if (currentAction == null) {
+            return;
+        }
+
+        ActionResult result = currentAction.tick(context, elapsedTicks++);
+        if (result == ActionResult.FINISHED) {
+            stopCurrentInternal(StopReason.COMPLETED);
+        }
+    }
+
+    private void stopCurrentInternal(StopReason reason) {
+        PetAction finished = currentAction;
+        if (finished == null) {
+            return;
+        }
+        currentAction = null;
+        elapsedTicks = 0;
+        finished.onStop(context, reason);
+        context.clearTraitOverlays();
+        context.clearEquipmentOverlays();
+        context.restoreDefaultTargetProvider();
+        context.beginFrame();
+
+        if (emitBukkitEvents && PetActionEndEvent.getHandlerList().getRegisteredListeners().length > 0) {
+            PetActionEndEvent event = new PetActionEndEvent(context.pet(), finished, reason);
+            if (onLoopThread.getAsBoolean()) {
+                syncDispatcher.accept(() -> Bukkit.getPluginManager().callEvent(event));
+            } else {
+                Bukkit.getPluginManager().callEvent(event);
+            }
+        }
+    }
+}

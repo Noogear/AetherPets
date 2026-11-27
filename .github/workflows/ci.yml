@@ -1,0 +1,97 @@
+name: CI
+
+on:
+  push:
+    branches:
+      - main
+      - master
+    paths-ignore:
+      - '**.md'
+      - 'LICENSE'
+  pull_request:
+    branches:
+      - main
+      - master
+    paths-ignore:
+      - '**.md'
+      - 'LICENSE'
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Set up JDK 25
+        id: java25
+        uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: 25
+          set-default: false
+
+      - name: Set up JDK 21
+        id: java21
+        uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v6
+        with:
+          cache-provider: basic
+
+      - name: Checkout aether-config
+        uses: actions/checkout@v7
+        with:
+          repository: Noogear/Aether-Config
+          path: .ci-aether-config
+
+      - name: Publish aether-config to mavenLocal
+        shell: bash
+        run: |
+          (
+            cd .ci-aether-config
+            chmod +x gradlew
+            ./gradlew publishToMavenLocal \
+              -Dorg.gradle.java.installations.paths="${{ steps.java25.outputs.path }},${{ steps.java21.outputs.path }}" \
+              --no-daemon --stacktrace
+          )
+          rm -rf .ci-aether-config
+
+      - name: Run tests and build plugin jar
+        run: |
+          chmod +x gradlew
+          ./gradlew check :aetherpets-plugin:shadowJar \
+            -Dorg.gradle.jvmargs="-Xmx4g -XX:MaxMetaspaceSize=1g -Dfile.encoding=UTF-8" \
+            -Dorg.gradle.java.installations.paths="${{ steps.java25.outputs.path }},${{ steps.java21.outputs.path }}" \
+            --no-daemon --stacktrace
+
+      - name: Upload plugin artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: AetherPets-jar
+          path: |
+            aetherpets-plugin/build/libs/AetherPets-*.jar
+            !aetherpets-plugin/build/libs/*-plain.jar
+          if-no-files-found: error
+          retention-days: 7
+
+      - name: Upload test reports on failure
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: test-reports
+          path: '**/build/reports/tests/**'
+          if-no-files-found: ignore
+          retention-days: 7

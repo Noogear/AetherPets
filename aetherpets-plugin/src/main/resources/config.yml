@@ -1,0 +1,184 @@
+############################################################
+#                 AetherPets 主配置文件                    #
+#     适配 Paper & Folia 1.21.4+ 高性能纯发包浮空宠物插件    #
+#   本地化消息请查看 messages.yml，宠物模板请查看 pets/ 目录  #
+############################################################
+
+database:
+  # 存储后端类型: YAML / SQLITE / MYSQL / MARIADB
+  type: YAML
+  host: 'localhost'
+  port: 3306
+  database: 'aetherpets'
+  username: 'root'
+  password: 'password'
+  prefix: 'aetherpets_'
+  use-ssl: false
+  allow-public-key-retrieval: true
+  max-pool-size: 8
+  # 脏数据定时异步保存间隔（单位：tick，1200 ticks = 60 秒；设为 0 则仅在玩家退出和关服时保存）
+  auto-save-interval-ticks: 1200
+
+settings:
+  # 新玩家首次进服默认选中的宠物模板 ID
+  default-pet: 'allay'
+  # 宠物模板未单独指定 scale 时的全局默认缩放倍率
+  default-scale: 0.65
+  # 宠物模板未单独指定高度偏移时的默认 Y 轴额外偏移
+  default-height-offset: 0.0
+  # 主人原地静止多久后自动触发待机动作（单位：tick，默认 100 ticks = 5 秒）
+  idle-action-delay-ticks: 100
+  # 宠物自定义昵称最大字符长度（防止超长文本）
+  max-nickname-length: 32
+  # 禁止宠物出现的世界名称列表（忽略大小写）
+  world-blacklist:
+    - blacklisted_world
+
+movement:
+  # 默认肩部跟随偏移（x=右肩横向，y=相对眼高垂直偏移，z=前后偏移，负数为身后）
+  shoulder-offset:
+    x: 0.9
+    y: 0.35
+    z: -0.75
+  # 浮空移动最大速度（格/秒）
+  max-speed: 11.0
+  # 临界阻尼弹簧刚度与阻尼系数（保证顺滑起步、无过冲刹车）
+  spring-stiffness: 26.0
+  spring-damping: 9.8
+  # 浮空呼吸起伏振幅与频率（仅作用于渲染层，不漂移物理坐标）
+  bobbing-amplitude: 0.14
+  bobbing-frequency: 0.12
+  # 3D 轻量避障排斥力强度（自动绕开墙面、地面与天花板）
+  avoidance-strength: 16.0
+  # 与主人距离超过该值时触发安全螺旋瞬移（格）
+  teleport-distance: 24.0
+
+performance:
+  # 统一可见距离（单位：方块；玩家进入该范围内才通过发包生成宠物）
+  view-distance: 36.0
+  # 视野差分检测周期（单位：tick；结合空间网格拓扑版本号缓存，静止时几乎零开销）
+  viewer-refresh-interval-ticks: 10
+  # 主人静止且无动作时的降频同步间隔（单位：tick，设为 2 可大幅降低静止发包量）
+  lod-idle-interval-ticks: 2
+  # 位移与转向静默阈值（低于该阈值不发包）
+  move-epsilon: 0.002
+  rotation-epsilon: 1.0
+  # 周期性绝对坐标纠偏间隔（单位：tick，防止相对移动定点小数累积误差）
+  force-teleport-interval-ticks: 40
+  # 专用异步分片模拟循环线程数（0 = 自动按 CPU 核心数分配 1~4 线程，也可手动固定 1~8）
+  worker-threads: 0
+  # 主人状态与局部避障掩码采样间隔（单位：tick，1 = 每 tick 采样最顺滑，2 = 减半主线程采样开销）
+  snapshot-interval-ticks: 1
+
+interaction:
+  # 碰撞箱模式:
+  # - INTERACTION_ENTITY: 生成独立隐形发包交互实体（推荐，迷你宠物也能轻松点击）
+  # - NATIVE: 直接点击主视觉实体（盔甲架将关闭 marker 标志）
+  # - NONE: 彻底关闭碰撞箱，实现 100% 交互穿透
+  hitbox-mode: INTERACTION_ENTITY
+  default-hitbox-width: 0.8
+  default-hitbox-height: 0.9
+  # 同玩家同实体交互包防抖窗口（毫秒，自动合并单次右键产生的多条交互包）
+  debounce-ms: 150
+  # 主人右键抚摸宠物开关与冷却时间（毫秒）
+  petting-enabled: true
+  petting-cooldown-ms: 1200
+  # 是否允许主人潜行右键宠物快捷打开菜单
+  sneak-right-click-menu: true
+  # 是否允许主人手持可穿戴装备/物品右键宠物为其换装（手持剪刀右键可卸下全部穿戴）
+  equip-enabled: true
+  # 右键穿戴模式: COSMETIC（纯外观投影，不消耗背包物品）/ PHYSICAL（真实消耗与返还物品）
+  equip-mode: COSMETIC
+
+reactions:
+  # 是否启用主人动作感知反应（潜行、睡觉、进食、受伤、滑翔、点头/摇头等）
+  enabled: true
+  # 持续姿态触发防抖延迟（单位：tick，默认 6 ticks）
+  sustained-hold-ticks: 6
+  # 脉冲反应动作冷却（单位：tick，默认 30 ticks = 1.5 秒）
+  cooldown-ticks: 30
+  # 是否启用快速点头 / 摇头微动作识别彩蛋
+  gestures-enabled: true
+  # 主人挥臂/攻击时宠物是否同步摆出响应动作
+  combat-mirror-enabled: true
+
+permissions:
+  # 是否优先接入 LuckPerms CachedPermissionData 进行 O(1) 内存权限查询（未安装时自动回退 Bukkit）
+  use-luckperms: true
+  # 是否开启玩家已解锁宠物列表缓存（大幅消除打开菜单或 Tab 补全时的全量遍历开销）
+  cache-unlocked-pets: true
+  # 回退 Bukkit 模式下的解锁列表短效缓存过期时间（毫秒；LuckPerms 模式下由事件实时自动失效）
+  fallback-cache-ttl-ms: 5000
+
+nametag:
+  # 宠物头顶名牌格式（支持 MiniMessage 与 {nickname} 占位符）
+  format: '<gradient:#7dd3fc:#c084fc>{nickname}</gradient>'
+  # 朝向模式: FIXED / VERTICAL / HORIZONTAL / CENTER
+  billboard: VERTICAL
+  line-width: 200
+  # 背景颜色（支持 #AARRGGBB、#RRGGBB、'transparent' 或 'default'）
+  background-color: 'transparent'
+  text-opacity: -1
+  shadow: true
+  see-through: false
+  scale-bonus: 0.25
+  y-offset: 0.25
+  marker-y-offset: 0.65
+
+gui:
+  title: '<gradient:#38bdf8:#a855f7><bold>AetherPets</bold></gradient> <dark_gray>|</dark_gray> <gray>宠物菜单'
+  selected-suffix: ' <green>✔</green>'
+  selected-lore:
+    - '<green>▶ 当前已启用此宠物'
+  available-lore:
+    - '<gray>▶ 点击召唤此宠物'
+  border:
+    material: GRAY_STAINED_GLASS_PANE
+    name: ' '
+    lore: []
+  no-pets:
+    material: BARRIER
+    name: '<red>暂无已解锁的宠物'
+    lore:
+      - '<gray>请联系管理员获取对应权限'
+  previous-page:
+    material: ARROW
+    name: '<yellow>◀ 上一页'
+    lore: []
+  next-page:
+    material: ARROW
+    name: '<yellow>下一页 ▶'
+    lore: []
+  toggle-enabled:
+    material: LIME_DYE
+    name: '<green>宠物状态: <bold>已开启</bold>'
+    lore:
+      - '<gray>点击临时隐藏当前宠物'
+  toggle-disabled:
+    material: RED_DYE
+    name: '<red>宠物状态: <bold>已隐藏</bold>'
+    lore:
+      - '<gray>点击重新召唤当前宠物'
+  random-enabled:
+    material: CONDUIT
+    name: '<aqua>复活随机宠物: <green>开启</green>'
+    lore:
+      - '<gray>每次复活时将从已解锁宠物中随机切换'
+      - '<yellow>点击关闭'
+  random-disabled:
+    material: CONDUIT
+    name: '<gray>复活随机宠物: <red>关闭</red>'
+    lore:
+      - '<gray>每次复活时将保持当前宠物'
+      - '<yellow>点击开启'
+  nickname-button:
+    material: NAME_TAG
+    name: '<gold>宠物昵称: <white>{nickname}</white>'
+    lore:
+      - '<gray>当前名牌显示: {status}'
+      - '<dark_gray>────────────────────'
+      - '<yellow>左键: <white>在聊天栏输入新昵称'
+      - '<yellow>右键: <white>切换名牌显示/隐藏'
+
+# 配置文件架构版本（用于自动迁移，请勿手动修改）
+config-version: 1

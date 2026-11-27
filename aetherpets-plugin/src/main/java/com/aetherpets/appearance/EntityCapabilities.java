@@ -1,0 +1,290 @@
+package com.aetherpets.appearance;
+
+import com.github.retrooper.packetevents.protocol.entity.pose.EntityPose;
+import com.github.retrooper.packetevents.protocol.entity.type.EntityType;
+import com.github.retrooper.packetevents.protocol.entity.type.EntityTypes;
+import com.github.retrooper.packetevents.protocol.player.EquipmentSlot;
+import org.bukkit.Material;
+import org.jetbrains.annotations.Nullable;
+
+import java.util.IdentityHashMap;
+import java.util.Optional;
+
+/**
+ * O(1) bitmask-backed entity capability and archetype registry spanning Minecraft 1.21.4 through
+ * latest (1.21.11 / 26.x). Consolidates equipment slots, skeletal animation support, pose validity,
+ * and body archetype classification with zero per-call {@code Set.contains} chains on hot paths.
+ */
+public final class EntityCapabilities {
+
+    public enum Archetype {
+        HUMANOID,
+        ARMOR_STAND,
+        TAMEABLE,
+        QUADRUPED,
+        FLYING,
+        AQUATIC,
+        SLIME_LIKE,
+        STATIC_SHELL,
+        BOSS,
+        DISPLAY
+    }
+
+    public static final int FLAG_LIVING = 1;
+    public static final int FLAG_ARM_SWING = 1 << 1;
+    public static final int FLAG_CROUCH_POSE = 1 << 2;
+    public static final int FLAG_SLEEP_POSE = 1 << 3;
+    public static final int FLAG_SITTING_POSE = 1 << 4;
+    public static final int FLAG_TAMEABLE_SIT = 1 << 5;
+    public static final int FLAG_DISPLAY_TRANSFORM = 1 << 6;
+    public static final int FLAG_HAND_ITEM = 1 << 7;
+    public static final int FLAG_ITEM_DISPLAY_SWAP = 1 << 8;
+    public static final int FLAG_FULL_HUMANOID = 1 << 9;
+    public static final int FLAG_BODY_WEARER = 1 << 10;
+
+    private static final int DEFAULT_QUADRUPED_FLAGS = FLAG_LIVING;
+    private static final Profile DEFAULT_QUADRUPED = new Profile(Archetype.QUADRUPED, DEFAULT_QUADRUPED_FLAGS);
+    private static final Profile NON_LIVING_INTERACTION = new Profile(Archetype.STATIC_SHELL, 0);
+
+    private static final IdentityHashMap<EntityType, Profile> PROFILES = new IdentityHashMap<>(96);
+
+    static {
+        // Humanoid avatars with full armor, hand item, swing, crouch, sleep
+        registerAll(Archetype.HUMANOID,
+            FLAG_LIVING | FLAG_ARM_SWING | FLAG_CROUCH_POSE | FLAG_SLEEP_POSE | FLAG_HAND_ITEM | FLAG_FULL_HUMANOID,
+            EntityTypes.PLAYER, EntityTypes.MANNEQUIN);
+
+        // Full humanoid mobs with armor + hand item + swing
+        registerAll(Archetype.HUMANOID,
+            FLAG_LIVING | FLAG_ARM_SWING | FLAG_HAND_ITEM | FLAG_FULL_HUMANOID,
+            EntityTypes.ZOMBIE, EntityTypes.HUSK, EntityTypes.DROWNED, EntityTypes.ZOMBIE_VILLAGER,
+            EntityTypes.ZOMBIFIED_PIGLIN, EntityTypes.SKELETON, EntityTypes.STRAY, EntityTypes.BOGGED,
+            EntityTypes.PARCHED, EntityTypes.WITHER_SKELETON, EntityTypes.PIGLIN, EntityTypes.PIGLIN_BRUTE,
+            EntityTypes.GIANT);
+
+        // Humanoid/illager casters & villagers
+        registerAll(Archetype.HUMANOID,
+            FLAG_LIVING | FLAG_ARM_SWING | FLAG_SLEEP_POSE | FLAG_HAND_ITEM,
+            EntityTypes.VILLAGER, EntityTypes.WANDERING_TRADER);
+
+        registerAll(Archetype.HUMANOID,
+            FLAG_LIVING | FLAG_ARM_SWING | FLAG_HAND_ITEM,
+            EntityTypes.PILLAGER, EntityTypes.VINDICATOR, EntityTypes.EVOKER,
+            EntityTypes.ILLUSIONER, EntityTypes.WITCH, EntityTypes.COPPER_GOLEM);
+
+        registerAll(Archetype.HUMANOID,
+            FLAG_LIVING | FLAG_ARM_SWING,
+            EntityTypes.IRON_GOLEM, EntityTypes.SNOW_GOLEM, EntityTypes.ENDERMAN, EntityTypes.CREAKING);
+
+        registerAll(Archetype.HUMANOID, FLAG_LIVING, EntityTypes.CREEPER);
+
+        // Armor stand rig
+        register(EntityTypes.ARMOR_STAND, Archetype.ARMOR_STAND,
+            FLAG_LIVING | FLAG_HAND_ITEM | FLAG_FULL_HUMANOID);
+
+        // Display & Interaction entities (non-living)
+        register(EntityTypes.ITEM_DISPLAY, Archetype.DISPLAY, FLAG_DISPLAY_TRANSFORM | FLAG_ITEM_DISPLAY_SWAP);
+        registerAll(Archetype.DISPLAY, FLAG_DISPLAY_TRANSFORM,
+            EntityTypes.BLOCK_DISPLAY, EntityTypes.TEXT_DISPLAY);
+        PROFILES.put(EntityTypes.INTERACTION, NON_LIVING_INTERACTION);
+
+        // Tameable animals
+        register(EntityTypes.WOLF, Archetype.TAMEABLE, FLAG_LIVING | FLAG_TAMEABLE_SIT | FLAG_BODY_WEARER);
+        register(EntityTypes.CAT, Archetype.TAMEABLE, FLAG_LIVING | FLAG_TAMEABLE_SIT);
+        register(EntityTypes.PARROT, Archetype.FLYING, FLAG_LIVING | FLAG_TAMEABLE_SIT);
+
+        // Flying mobs
+        register(EntityTypes.ALLAY, Archetype.FLYING, FLAG_LIVING | FLAG_ARM_SWING | FLAG_HAND_ITEM);
+        register(EntityTypes.VEX, Archetype.FLYING, FLAG_LIVING | FLAG_ARM_SWING | FLAG_HAND_ITEM);
+        register(EntityTypes.HAPPY_GHAST, Archetype.FLYING, FLAG_LIVING | FLAG_BODY_WEARER);
+        registerAll(Archetype.FLYING, FLAG_LIVING,
+            EntityTypes.BEE, EntityTypes.BAT, EntityTypes.PHANTOM, EntityTypes.BLAZE,
+            EntityTypes.GHAST, EntityTypes.BREEZE, EntityTypes.CHICKEN);
+
+        // Aquatic mobs
+        register(EntityTypes.DOLPHIN, Archetype.AQUATIC, FLAG_LIVING | FLAG_HAND_ITEM);
+        registerAll(Archetype.AQUATIC, FLAG_LIVING | FLAG_BODY_WEARER,
+            EntityTypes.NAUTILUS, EntityTypes.ZOMBIE_NAUTILUS);
+        registerAll(Archetype.AQUATIC, FLAG_LIVING,
+            EntityTypes.AXOLOTL, EntityTypes.COD, EntityTypes.SALMON, EntityTypes.PUFFERFISH,
+            EntityTypes.TROPICAL_FISH, EntityTypes.SQUID, EntityTypes.GLOW_SQUID,
+            EntityTypes.GUARDIAN, EntityTypes.ELDER_GUARDIAN, EntityTypes.TURTLE, EntityTypes.TADPOLE);
+
+        // Slime-like, Shell, Boss
+        registerAll(Archetype.SLIME_LIKE, FLAG_LIVING, EntityTypes.SLIME, EntityTypes.MAGMA_CUBE);
+        register(EntityTypes.SHULKER, Archetype.STATIC_SHELL, FLAG_LIVING);
+        register(EntityTypes.WARDEN, Archetype.BOSS, FLAG_LIVING | FLAG_ARM_SWING);
+        registerAll(Archetype.BOSS, FLAG_LIVING, EntityTypes.ENDER_DRAGON, EntityTypes.WITHER);
+
+        // Special quadrupeds (hand holders / body wearers / sitters)
+        registerAll(Archetype.QUADRUPED, FLAG_LIVING | FLAG_HAND_ITEM, EntityTypes.FOX, EntityTypes.PANDA);
+        registerAll(Archetype.QUADRUPED, FLAG_LIVING | FLAG_BODY_WEARER,
+            EntityTypes.HORSE, EntityTypes.LLAMA, EntityTypes.TRADER_LLAMA);
+        registerAll(Archetype.QUADRUPED, FLAG_LIVING | FLAG_SITTING_POSE,
+            EntityTypes.CAMEL, EntityTypes.CAMEL_HUSK);
+    }
+
+    private EntityCapabilities() {
+    }
+
+    private static void register(EntityType type, Archetype archetype, int flags) {
+        PROFILES.put(type, new Profile(archetype, flags));
+    }
+
+    private static void registerAll(Archetype archetype, int flags, EntityType... types) {
+        Profile p = new Profile(archetype, flags);
+        for (EntityType type : types) {
+            PROFILES.put(type, p);
+        }
+    }
+
+    public static boolean isAir(@Nullable Material material) {
+        return material == null
+            || material == Material.AIR
+            || material == Material.CAVE_AIR
+            || material == Material.VOID_AIR;
+    }
+
+    public static Profile profile(@Nullable EntityType type) {
+        if (type == null) {
+            return DEFAULT_QUADRUPED;
+        }
+        return PROFILES.getOrDefault(type, DEFAULT_QUADRUPED);
+    }
+
+    public static int flags(@Nullable EntityType type) {
+        return profile(type).flags();
+    }
+
+    public static Archetype archetype(@Nullable EntityType type) {
+        return profile(type).archetype();
+    }
+
+    public static boolean isLiving(@Nullable EntityType type) {
+        return (flags(type) & FLAG_LIVING) != 0;
+    }
+
+    public static boolean supportsArmSwing(@Nullable EntityType type) {
+        return (flags(type) & FLAG_ARM_SWING) != 0;
+    }
+
+    public static boolean supportsCrouchPose(@Nullable EntityType type) {
+        return (flags(type) & FLAG_CROUCH_POSE) != 0;
+    }
+
+    public static boolean supportsSleepPose(@Nullable EntityType type) {
+        return (flags(type) & FLAG_SLEEP_POSE) != 0;
+    }
+
+    public static boolean supportsSittingPose(@Nullable EntityType type) {
+        return (flags(type) & FLAG_SITTING_POSE) != 0;
+    }
+
+    public static boolean supportsTameableSit(@Nullable EntityType type) {
+        return (flags(type) & FLAG_TAMEABLE_SIT) != 0;
+    }
+
+    public static boolean supportsDisplayTransform(@Nullable EntityType type) {
+        return (flags(type) & FLAG_DISPLAY_TRANSFORM) != 0;
+    }
+
+    public static boolean supportsHandItem(@Nullable EntityType type) {
+        return (flags(type) & FLAG_HAND_ITEM) != 0;
+    }
+
+    public static boolean supportsItemDisplaySwap(@Nullable EntityType entityType) {
+        return (flags(entityType) & FLAG_ITEM_DISPLAY_SWAP) != 0;
+    }
+
+    public static boolean supportsAnyEquipment(@Nullable EntityType entityType) {
+        return (flags(entityType) & (FLAG_FULL_HUMANOID | FLAG_HAND_ITEM | FLAG_BODY_WEARER | FLAG_ITEM_DISPLAY_SWAP)) != 0;
+    }
+
+    /**
+     * Returns whether sending an explicit {@link EntityPose} packet is semantically meaningful
+     * for the target entity's client model across MC 1.21.4+.
+     */
+    public static boolean isPoseSupported(@Nullable EntityType type, @Nullable EntityPose pose) {
+        if (type == null || pose == null || type.equals(EntityTypes.ARMOR_STAND)) {
+            return false;
+        }
+        int f = flags(type);
+        if ((f & FLAG_LIVING) == 0) {
+            return false;
+        }
+        return switch (pose) {
+            case STANDING, SWIMMING, DYING -> true;
+            case CROUCHING, FALL_FLYING, SPIN_ATTACK -> (f & FLAG_CROUCH_POSE) != 0;
+            case SLEEPING -> (f & FLAG_SLEEP_POSE) != 0;
+            case SITTING -> (f & FLAG_SITTING_POSE) != 0;
+            case ROARING -> type.equals(EntityTypes.WARDEN);
+            case SNIFFING, DIGGING -> type.equals(EntityTypes.SNIFFER) || type.equals(EntityTypes.WARDEN);
+            case EMERGING -> type.equals(EntityTypes.WARDEN);
+            case CROAKING, USING_TONGUE -> type.equals(EntityTypes.FROG);
+            case LONG_JUMPING -> type.equals(EntityTypes.GOAT) || type.equals(EntityTypes.FROG);
+            case INHALING, SHOOTING -> type.equals(EntityTypes.BREEZE);
+            case SLIDING -> false;
+        };
+    }
+
+    public static Optional<EquipmentSlot> resolveTargetSlot(@Nullable EntityType entityType, @Nullable Material material) {
+        if (entityType == null || isAir(material)) {
+            return Optional.empty();
+        }
+        int f = flags(entityType);
+        if ((f & FLAG_ITEM_DISPLAY_SWAP) != 0) {
+            return Optional.of(EquipmentSlot.MAIN_HAND);
+        }
+
+        String matName = material.name();
+        if ((f & FLAG_FULL_HUMANOID) != 0) {
+            if (isHelmetLike(matName)) return Optional.of(EquipmentSlot.HELMET);
+            if (isChestplateLike(matName)) return Optional.of(EquipmentSlot.CHEST_PLATE);
+            if (isLeggingsLike(matName)) return Optional.of(EquipmentSlot.LEGGINGS);
+            if (isBootsLike(matName)) return Optional.of(EquipmentSlot.BOOTS);
+            return Optional.of(EquipmentSlot.MAIN_HAND);
+        }
+
+        if ((f & FLAG_BODY_WEARER) != 0 && isBodyArmorLike(entityType, matName)) {
+            return Optional.of(EquipmentSlot.BODY);
+        }
+
+        if ((f & FLAG_HAND_ITEM) != 0) {
+            return Optional.of(EquipmentSlot.MAIN_HAND);
+        }
+
+        return Optional.empty();
+    }
+
+    private static boolean isHelmetLike(String name) {
+        return name.endsWith("_HELMET")
+            || name.equals("TURTLE_HELMET")
+            || name.endsWith("_HEAD")
+            || name.endsWith("_SKULL")
+            || name.equals("CARVED_PUMPKIN");
+    }
+
+    private static boolean isChestplateLike(String name) {
+        return name.endsWith("_CHESTPLATE") || name.equals("ELYTRA");
+    }
+
+    private static boolean isLeggingsLike(String name) {
+        return name.endsWith("_LEGGINGS");
+    }
+
+    private static boolean isBootsLike(String name) {
+        return name.endsWith("_BOOTS");
+    }
+
+    private static boolean isBodyArmorLike(EntityType entityType, String name) {
+        if (entityType.equals(EntityTypes.WOLF)) return name.equals("WOLF_ARMOR");
+        if (entityType.equals(EntityTypes.HORSE)) return name.endsWith("_HORSE_ARMOR");
+        if (entityType.equals(EntityTypes.LLAMA) || entityType.equals(EntityTypes.TRADER_LLAMA)) return name.endsWith("_CARPET");
+        if (entityType.equals(EntityTypes.HAPPY_GHAST)) return name.endsWith("_HARNESS");
+        if (entityType.equals(EntityTypes.NAUTILUS) || entityType.equals(EntityTypes.ZOMBIE_NAUTILUS)) return name.endsWith("_NAUTILUS_ARMOR");
+        return false;
+    }
+
+    public record Profile(Archetype archetype, int flags) {
+    }
+}

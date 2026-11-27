@@ -1,0 +1,221 @@
+package com.aetherpets;
+
+import com.aetherpets.action.ActionContextImpl;
+import com.aetherpets.action.ActionRegistryImpl;
+import com.aetherpets.action.ActionStateMachineImpl;
+import com.aetherpets.action.GeneralActions;
+import com.aetherpets.action.SpeciesActions;
+import com.aetherpets.api.action.*;
+import com.aetherpets.api.appearance.PetAppearance;
+import com.aetherpets.api.math.Rotation;
+import com.aetherpets.api.math.Vec3;
+import com.aetherpets.api.navigation.PetNavigator;
+import com.aetherpets.api.navigation.TargetPoint;
+import com.aetherpets.api.navigation.TargetProvider;
+import com.aetherpets.api.pet.ActivePet;
+import com.aetherpets.api.pet.PetDefinition;
+import com.aetherpets.appearance.ArmorStandAppearance;
+import com.aetherpets.appearance.DisplayAppearance;
+import com.aetherpets.appearance.MobAppearance;
+import com.aetherpets.packet.EntityIdAllocator;
+import com.aetherpets.packet.MetadataSchemaRegistry;
+import com.aetherpets.packet.PacketDispatcher;
+import com.aetherpets.packet.VirtualEntityGroup;
+import com.github.retrooper.packetevents.manager.server.ServerVersion;
+import com.github.retrooper.packetevents.protocol.entity.armadillo.ArmadilloState;
+import com.github.retrooper.packetevents.protocol.entity.pose.EntityPose;
+import com.github.retrooper.packetevents.protocol.entity.type.EntityType;
+import com.github.retrooper.packetevents.protocol.entity.type.EntityTypes;
+import org.bukkit.World;
+import org.bukkit.entity.Player;
+import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.Test;
+
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.Set;
+import java.util.UUID;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+class ActionStateMachineTest {
+
+    @BeforeAll
+    static void setupPacketEvents() {
+        TestPacketEventsBootstrap.ensureLoaded();
+    }
+
+    @Test
+    void combatPreemptsIdleAndRestoresStateOnCompletion() {
+        AtomicBoolean resetCalled = new AtomicBoolean(false);
+        StubPet pet = new StubPet(resetCalled, new MobAppearance(
+            "mob", EntityTypes.ALLAY, 1.0, 0.36, true, List.of(), Map.of()
+        ));
+        MetadataSchemaRegistry schema = new MetadataSchemaRegistry(ServerVersion.V_1_21_4);
+        VirtualEntityGroup group = new VirtualEntityGroup(
+            new EntityIdAllocator(),
+            schema,
+            new PacketDispatcher(),
+            EntityTypes.ALLAY
+        );
+        group.primary().metadata().setPose(EntityPose.STANDING);
+        group.primary().metadata().drainDirty();
+
+        ActionContextImpl ctx = new ActionContextImpl(pet, group, false, null);
+        ActionStateMachineImpl fsm = new ActionStateMachineImpl(ctx, false);
+
+        AtomicBoolean idleStoppedByPreemption = new AtomicBoolean(false);
+        PetAction idle = new PetAction() {
+            @Override public String id() { return "idle"; }
+            @Override public ActionCategory category() { return ActionCategory.IDLE; }
+            @Override public ActionResult tick(ActionContext c, int t) { return ActionResult.RUNNING; }
+            @Override public void onStop(ActionContext c, StopReason reason) {
+                if (reason == StopReason.PREEMPTED) idleStoppedByPreemption.set(true);
+            }
+        };
+
+        assertTrue(fsm.play(idle));
+        fsm.tick();
+
+        AtomicInteger strikeCount = new AtomicInteger();
+        CombatAction combat = new CombatAction("test_strike", 2, 2, 1) {
+            @Override
+            protected TargetProvider combatTargetProvider() {
+                return p -> Optional.of(new TargetPoint(null, new Vec3(10, 64, 10), 0, 0, false));
+            }
+            @Override
+            protected void onWindup(ActionContext c, int phaseTick, int total) {
+                c.setPose(EntityPose.CROUCHING);
+            }
+            @Override
+            protected void onStrike(ActionContext c, int phaseTick, int total) {
+                strikeCount.incrementAndGet();
+            }
+        };
+
+        assertTrue(fsm.play(combat));
+        assertTrue(idleStoppedByPreemption.get());
+        assertFalse(fsm.play(idle));
+
+        for (int i = 0; i < 6; i++) {
+            fsm.tick();
+        }
+
+        assertEquals(2, strikeCount.get());
+        assertTrue(fsm.getCurrentAction().isEmpty());
+        assertTrue(resetCalled.get());
+        assertEquals(EntityPose.STANDING, group.primary().metadata().getRawValue(MetadataSchemaRegistry.ENTITY_POSE));
+    }
+
+    @Test
+    void speciesRoutingArmadilloTimelineAndDisplayDecimation() {
+        ActionRegistryImpl registry = new ActionRegistryImpl();
+        ActionRegistryImpl.registerBuiltins(registry);
+
+        assertEquals("allay_dance", registry.createForEntity("special", EntityTypes.ALLAY).orElseThrow().id());
+        assertEquals("armadillo_roll", registry.createForEntity("special", EntityTypes.ARMADILLO).orElseThrow().id());
+        assertEquals("warden_roar", registry.createForEntity("special", EntityTypes.WARDEN).orElseThrow().id());
+        assertInstanceOf(SpeciesActions.DisplayGyroAction.class, registry.createForEntity("special", EntityTypes.ITEM_DISPLAY).orElseThrow());
+        assertEquals("celebrate", registry.createForEntity("special", EntityTypes.PIG).orElseThrow().id());
+
+        // Verify Armadillo roll timeline progression & clean IDLE rollback
+        MetadataSchemaRegistry schema = new MetadataSchemaRegistry(ServerVersion.V_1_21_4);
+        VirtualEntityGroup armadilloGroup = new VirtualEntityGroup(
+            new EntityIdAllocator(), schema, new PacketDispatcher(), EntityTypes.ARMADILLO
+        );
+        armadilloGroup.primary().metadata().setArmadilloState("IDLE");
+        StubPet armadilloPet = new StubPet(new AtomicBoolean(), new MobAppearance(
+            "mob", EntityTypes.ARMADILLO, 1.0, 0.26, true, List.of(), Map.of()
+        ));
+        ActionStateMachineImpl armadilloFsm = new ActionStateMachineImpl(
+            new ActionContextImpl(armadilloPet, armadilloGroup, false, null), false
+        );
+        assertTrue(armadilloFsm.play(SpeciesActions.armadilloRoll()));
+        assertEquals(ArmadilloState.ROLLING, armadilloGroup.primary().metadata().getRawValue(MetadataSchemaRegistry.ARMADILLO_STATE));
+        for (int i = 0; i < 16; i++) armadilloFsm.tick();
+        assertEquals(ArmadilloState.SCARED, armadilloGroup.primary().metadata().getRawValue(MetadataSchemaRegistry.ARMADILLO_STATE));
+        for (int i = 0; i < 56; i++) armadilloFsm.tick();
+        assertTrue(armadilloFsm.getCurrentAction().isEmpty());
+        assertEquals(ArmadilloState.IDLE, armadilloGroup.primary().metadata().getRawValue(MetadataSchemaRegistry.ARMADILLO_STATE));
+
+        // Verify DisplayGyroAction updates transform only every 4 ticks
+        VirtualEntityGroup displayGroup = new VirtualEntityGroup(
+            new EntityIdAllocator(), schema, new PacketDispatcher(), EntityTypes.ITEM_DISPLAY
+        );
+        StubPet displayPet = new StubPet(new AtomicBoolean(), new DisplayAppearance(
+            EntityTypes.ITEM_DISPLAY, 0.7, null, (byte) 0, List.of()
+        ));
+        ActionStateMachineImpl displayFsm = new ActionStateMachineImpl(
+            new ActionContextImpl(displayPet, displayGroup, false, null), false
+        );
+        SpeciesActions.DisplayGyroAction gyro = new SpeciesActions.DisplayGyroAction();
+        assertTrue(displayFsm.play(gyro));
+        for (int i = 0; i < 20; i++) displayFsm.tick();
+        assertEquals(5, gyro.metadataPushCount());
+
+        // Verify ArmorStandCheerAction animates limbs and idle_figure_eight computes non-zero curve
+        VirtualEntityGroup standGroup = new VirtualEntityGroup(
+            new EntityIdAllocator(), schema, new PacketDispatcher(), EntityTypes.ARMOR_STAND
+        );
+        StubPet standPet = new StubPet(new AtomicBoolean(), new ArmorStandAppearance(
+            0.6, true, true, true, true, List.of(), Map.of()
+        ));
+        ActionContextImpl standCtx = new ActionContextImpl(standPet, standGroup, false, null);
+        ActionStateMachineImpl standFsm = new ActionStateMachineImpl(standCtx, false);
+        assertTrue(standFsm.play(new SpeciesActions.ArmorStandCheerAction()));
+        for (int i = 0; i < 12; i++) standFsm.tick();
+        assertNotNull(standGroup.primary().metadata().getRawValue(MetadataSchemaRegistry.ARMOR_STAND_LEFT_ARM_ROT));
+
+        standFsm.stopCurrent();
+        assertTrue(standFsm.play(GeneralActions.idleFigureEight()));
+        for (int i = 0; i < 10; i++) standFsm.tick();
+        assertTrue(standCtx.frameOffset().lengthSquared() > 0.01);
+    }
+
+    private static final class StubPet implements ActivePet {
+        private final AtomicBoolean resetCalled;
+        private final PetNavigator navigator;
+        private final PetAppearance appearance;
+
+        StubPet(AtomicBoolean resetCalled, PetAppearance appearance) {
+            this.resetCalled = resetCalled;
+            this.appearance = appearance;
+            this.navigator = new PetNavigator() {
+                private TargetProvider provider = p -> Optional.empty();
+                @Override public TargetProvider getTargetProvider() { return provider; }
+                @Override public void setTargetProvider(TargetProvider p) { this.provider = p; }
+                @Override public void resetToDefaultTarget() { resetCalled.set(true); }
+                @Override public Vec3 getCurrentVelocity() { return Vec3.ZERO; }
+                @Override public boolean isStuck() { return false; }
+                @Override public boolean isOwnerStationary() { return true; }
+                @Override public int getOwnerStationaryTicks() { return 0; }
+            };
+        }
+
+        @Override public UUID ownerUuid() { return UUID.randomUUID(); }
+        @Override public Player owner() { return null; }
+        @Override public PetDefinition definition() { return null; }
+        @Override public PetAppearance appearance() { return appearance; }
+        @Override public World world() { return null; }
+        @Override public Vec3 physicsPosition() { return Vec3.ZERO; }
+        @Override public Vec3 renderPosition() { return Vec3.ZERO; }
+        @Override public Rotation rotation() { return Rotation.ZERO; }
+        @Override public boolean isSpawned() { return true; }
+        @Override public int primaryEntityId() { return 1; }
+        @Override public Integer hitboxEntityId() { return null; }
+        @Override public Set<UUID> viewers() { return Set.of(); }
+        @Override public PetNavigator navigator() { return navigator; }
+        @Override public ActionStateMachine actionMachine() { return null; }
+        @Override public void setNickname(String nickname, boolean visible) {}
+        @Override public void setCustomEquipment(com.github.retrooper.packetevents.protocol.player.EquipmentSlot slot, org.bukkit.inventory.ItemStack item) {}
+        @Override public void clearCustomEquipment() {}
+        @Override public boolean playAction(PetAction action) { return false; }
+        @Override public boolean stopAction(String actionId) { return false; }
+        @Override public void teleport(World world, Vec3 position) {}
+        @Override public void despawn() {}
+        public EntityType type() { return appearance.entityType(); }
+    }
+}
