@@ -391,6 +391,20 @@ public final class PetManagerImpl implements PetManager {
         EntityType entityType,
         @Nullable String actionOrAll
     ) {
+        return spawnPreviewPet(owner, entityType, false, actionOrAll);
+    }
+
+    /**
+     * Spawns an ephemeral live preview pet for ANY supported {@link EntityType} (optionally as
+     * a baby variant) without modifying persisted {@link UserPetData}, optionally executing one
+     * action or a sequential {@code "all"} showcase.
+     */
+    public CompletableFuture<Boolean> spawnPreviewPet(
+        Player owner,
+        EntityType entityType,
+        boolean baby,
+        @Nullable String actionOrAll
+    ) {
         if (owner == null || entityType == null || !runtime.schemaRegistry().isEntitySupported(entityType)) {
             return CompletableFuture.completedFuture(false);
         }
@@ -404,6 +418,7 @@ public final class PetManagerImpl implements PetManager {
                 despawnPetOnCurrentThread(owner.getUniqueId());
 
                 String shortName = entityType.getName().getKey();
+                boolean effectiveBaby = baby && com.aetherpets.appearance.EntityCapabilities.supportsBaby(entityType);
                 double previewScale = previewScaleFor(entityType);
                 AppearanceRegistry.AppearanceSpec spec = new AppearanceRegistry.AppearanceSpec(
                     "auto",
@@ -411,7 +426,7 @@ public final class PetManagerImpl implements PetManager {
                     previewScale,
                     true,
                     false,
-                    false,
+                    effectiveBaby,
                     true,
                     true,
                     true,
@@ -421,9 +436,10 @@ public final class PetManagerImpl implements PetManager {
                     Map.of()
                 );
 
+                String tagName = effectiveBaby ? "<aqua>[预览] baby " + shortName + "</aqua>" : "<aqua>[预览] " + shortName + "</aqua>";
                 PetDefinition previewDef = new PetDefinition(
-                    "preview:" + shortName,
-                    "<aqua>[预览] " + shortName + "</aqua>",
+                    "preview:" + shortName + (effectiveBaby ? ":baby" : ""),
+                    tagName,
                     "",
                     spec,
                     previewScale,
@@ -531,6 +547,11 @@ public final class PetManagerImpl implements PetManager {
         @Override
         public ActionCategory category() {
             return ActionCategory.EMOTE;
+        }
+
+        @Override
+        public boolean suppressesBobbing() {
+            return currentSub != null && currentSub.suppressesBobbing();
         }
 
         @Override

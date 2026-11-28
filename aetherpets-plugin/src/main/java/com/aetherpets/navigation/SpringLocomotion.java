@@ -28,6 +28,7 @@ public final class SpringLocomotion {
     private double vz;
     private float yaw;
     private float pitch;
+    private double bobbingFactor = 1.0;
 
     public SpringLocomotion(
         Vec3 initialPosition,
@@ -154,14 +155,35 @@ public final class SpringLocomotion {
     }
 
     public void computeRenderPosition(long tick, int phaseSeed, Vec3 actionRenderOffset, double[] outXyz) {
-        computeRenderPosition(tick, phaseSeed, actionRenderOffset.x(), actionRenderOffset.y(), actionRenderOffset.z(), outXyz);
+        computeRenderPosition(tick, phaseSeed, actionRenderOffset.x(), actionRenderOffset.y(), actionRenderOffset.z(), false, outXyz);
     }
 
     public void computeRenderPosition(long tick, int phaseSeed, double offX, double offY, double offZ, double[] outXyz) {
-        double bobbingY = bobbingAmplitude * FastTrig.sin(bobbingFrequency * (tick + phaseSeed));
+        computeRenderPosition(tick, phaseSeed, offX, offY, offZ, false, outXyz);
+    }
+
+    public void computeRenderPosition(
+        long tick,
+        int phaseSeed,
+        double offX,
+        double offY,
+        double offZ,
+        boolean suppressBobbing,
+        double[] outXyz
+    ) {
+        if (suppressBobbing) {
+            bobbingFactor = Math.max(0.0, bobbingFactor - 0.2);
+        } else {
+            bobbingFactor = Math.min(1.0, bobbingFactor + 0.2);
+        }
+        double bobbingY = bobbingAmplitude * bobbingFactor * FastTrig.sin(bobbingFrequency * (tick + phaseSeed));
         outXyz[0] = px + offX;
         outXyz[1] = py + bobbingY + offY;
         outXyz[2] = pz + offZ;
+    }
+
+    public double currentBobbingFactor() {
+        return bobbingFactor;
     }
 
     public Vec3 renderPosition(long tick, int phaseSeed, Vec3 actionRenderOffset) {

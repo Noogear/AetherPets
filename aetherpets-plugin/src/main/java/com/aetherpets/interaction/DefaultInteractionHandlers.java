@@ -1,6 +1,9 @@
 package com.aetherpets.interaction;
 
-import com.aetherpets.action.GeneralActions;
+import com.aetherpets.action.ActionRegistryImpl;
+import com.aetherpets.action.script.ActionTriggerConfig;
+import com.aetherpets.action.script.CompiledActionPool;
+import com.aetherpets.api.action.PetAction;
 import com.aetherpets.api.interaction.InteractionContext;
 import com.aetherpets.api.interaction.InteractionType;
 import com.aetherpets.api.interaction.PetInteractionHandler;
@@ -37,13 +40,16 @@ public final class DefaultInteractionHandlers {
         return new PetInteractionHandler() {
             @Override
             public int priority() {
-                return 150;
+                return 90;
             }
 
             @Override
             public boolean handle(InteractionContext ctx) {
                 MainConfig.InteractionSettings settings = runtime.pluginConfig().interaction();
-                if (!settings.equipEnabled() || !ctx.isOwner() || ctx.type() != InteractionType.RIGHT_CLICK) {
+                InteractionType expectedType = settings.equipRequireSneak()
+                    ? InteractionType.SHIFT_RIGHT_CLICK
+                    : InteractionType.RIGHT_CLICK;
+                if (!settings.equipEnabled() || !ctx.isOwner() || ctx.type() != expectedType) {
                     return false;
                 }
 
@@ -77,11 +83,12 @@ public final class DefaultInteractionHandlers {
                 equippedCopy.setAmount(1);
 
                 UserPetData data = runtime.petManagerImpl().getOrCreateUserData(owner);
+                String petId = pet.definition().id();
                 String slotKey = slot.name();
 
                 if (settings.equipMode() == MainConfig.EquipMode.PHYSICAL) {
-                    // Refund previously stored physical item in the same slot before consuming new one
-                    String oldEncoded = data.customEquipment(slotKey);
+                    // Refund previously stored physical item in the same slot for this pet before consuming new one
+                    String oldEncoded = data.customEquipmentForPet(petId, slotKey);
                     if (oldEncoded != null) {
                         ItemStack oldItem = deserializeItem(oldEncoded);
                         if (oldItem != null && oldItem.getType() != Material.AIR) {
@@ -96,7 +103,7 @@ public final class DefaultInteractionHandlers {
                     }
                 }
 
-                data.setCustomEquipment(slotKey, serializeItem(equippedCopy));
+                data.setCustomEquipmentForPet(petId, slotKey, serializeItem(equippedCopy));
                 runtime.petManagerImpl().markUserDirty(owner.getUniqueId());
                 pet.setCustomEquipment(slot, equippedCopy);
 
@@ -119,18 +126,21 @@ public final class DefaultInteractionHandlers {
         MainConfig.EquipMode mode
     ) {
         UserPetData data = runtime.petManagerImpl().getUserData(owner.getUniqueId()).orElse(null);
-        if (data != null && !data.customEquipment().isEmpty()) {
-            if (mode == MainConfig.EquipMode.PHYSICAL) {
-                for (String encoded : data.customEquipment().values()) {
-                    ItemStack item = deserializeItem(encoded);
-                    if (item != null && item.getType() != Material.AIR) {
-                        Map<Integer, ItemStack> leftover = owner.getInventory().addItem(item);
-                        leftover.values().forEach(drop -> owner.getWorld().dropItemNaturally(owner.getLocation(), drop));
+        String targetPetId = pet != null ? pet.definition().id() : (data != null ? data.selectedPetId() : null);
+        if (data != null && targetPetId != null) {
+            Map<String, String> cleared = data.clearCustomEquipmentForPet(targetPetId);
+            if (!cleared.isEmpty()) {
+                if (mode == MainConfig.EquipMode.PHYSICAL) {
+                    for (String encoded : cleared.values()) {
+                        ItemStack item = deserializeItem(encoded);
+                        if (item != null && item.getType() != Material.AIR) {
+                            Map<Integer, ItemStack> leftover = owner.getInventory().addItem(item);
+                            leftover.values().forEach(drop -> owner.getWorld().dropItemNaturally(owner.getLocation(), drop));
+                        }
                     }
                 }
+                runtime.petManagerImpl().markUserDirty(owner.getUniqueId());
             }
-            data.clearCustomEquipment();
-            runtime.petManagerImpl().markUserDirty(owner.getUniqueId());
         }
         if (pet != null) {
             pet.clearCustomEquipment();
@@ -153,8 +163,49 @@ public final class DefaultInteractionHandlers {
         }
     }
 
-    public static PetInteractionHandler ownerPettingHandler(Supplier<MainConfig.InteractionSettings> settingsSupplier) {
+    public static PetInteractionHandler ownerFeedHandler(
+        Supplier<ActionTriggerConfig> triggersSupplier,
+        ActionRegistryImpl actionRegistry
+    ) {
+        ConcurrentHashMap<UUID, Long> lastFeedTime = new ConcurrentHashMap<>();
+        EntityBoundPoolCache feedPoolCache = new EntityBoundPoolCache();
+        return new PetInteractionHandler() {
+            @Override
+            public int priority() {
+                return 140;
+            }
+
+            @Override
+            public boolean handle(InteractionContext ctx) {
+                ActionTriggerConfig triggers = triggersSupplier.get();
+                ActionTriggerConfig.InteractionTriggerSettings settings = triggers.interaction();
+                if (!settings.feedEnabled() || !ctx.isOwner() || ctx.type() != InteractionType.RIGHT_CLICK) {
+                    return false;
+                }
+                ItemStack held = ctx.actor().getInventory().getItemInMainHand();
+                if (held == null || held.getAmount() <= 0 || !settings.feedItems().contains(held.getType())) {
+                    return false;
+                }
+                if (isOnCooldown(lastFeedTime, ctx.actor().getUniqueId(), settings.feedCooldownMs())) {
+                    return true;
+                }
+                PetAction action = feedPoolCache.pickRandom(
+                    triggers,
+                    settings.feedPool(),
+                    actionRegistry,
+                    ctx.pet().appearance().entityType()
+                );
+                return action != null && ctx.pet().playAction(action);
+            }
+        };
+    }
+
+    public static PetInteractionHandler ownerPettingHandler(
+        Supplier<ActionTriggerConfig> triggersSupplier,
+        ActionRegistryImpl actionRegistry
+    ) {
         ConcurrentHashMap<UUID, Long> lastPetTime = new ConcurrentHashMap<>();
+        EntityBoundPoolCache pettingPoolCache = new EntityBoundPoolCache();
         return new PetInteractionHandler() {
             @Override
             public int priority() {
@@ -163,20 +214,31 @@ public final class DefaultInteractionHandlers {
 
             @Override
             public boolean handle(InteractionContext ctx) {
-                MainConfig.InteractionSettings settings = settingsSupplier.get();
+                ActionTriggerConfig triggers = triggersSupplier.get();
+                ActionTriggerConfig.InteractionTriggerSettings settings = triggers.interaction();
                 if (!settings.pettingEnabled() || !ctx.isOwner() || ctx.type() != InteractionType.RIGHT_CLICK) {
                     return false;
                 }
                 if (isOnCooldown(lastPetTime, ctx.actor().getUniqueId(), settings.pettingCooldownMs())) {
                     return true;
                 }
-                return ctx.pet().playAction(GeneralActions.petted());
+                PetAction action = pettingPoolCache.pickRandom(
+                    triggers,
+                    settings.pettedPool(),
+                    actionRegistry,
+                    ctx.pet().appearance().entityType()
+                );
+                return action != null && ctx.pet().playAction(action);
             }
         };
     }
 
-    public static PetInteractionHandler nonOwnerShyHandler(Supplier<MainConfig.InteractionSettings> settingsSupplier) {
+    public static PetInteractionHandler nonOwnerShyHandler(
+        Supplier<ActionTriggerConfig> triggersSupplier,
+        ActionRegistryImpl actionRegistry
+    ) {
         ConcurrentHashMap<UUID, Long> lastShyTime = new ConcurrentHashMap<>();
+        EntityBoundPoolCache shyPoolCache = new EntityBoundPoolCache();
         return new PetInteractionHandler() {
             @Override
             public int priority() {
@@ -185,14 +247,24 @@ public final class DefaultInteractionHandlers {
 
             @Override
             public boolean handle(InteractionContext ctx) {
-                if (ctx.isOwner() || (ctx.type() != InteractionType.RIGHT_CLICK && ctx.type() != InteractionType.SHIFT_RIGHT_CLICK)) {
+                ActionTriggerConfig triggers = triggersSupplier.get();
+                ActionTriggerConfig.InteractionTriggerSettings settings = triggers.interaction();
+                if (!settings.nonOwnerEnabled()
+                    || ctx.isOwner()
+                    || (ctx.type() != InteractionType.RIGHT_CLICK && ctx.type() != InteractionType.SHIFT_RIGHT_CLICK)) {
                     return false;
                 }
-                long cooldownMs = Math.max(800L, settingsSupplier.get().pettingCooldownMs());
+                long cooldownMs = Math.max(200L, settings.nonOwnerCooldownMs());
                 if (isOnCooldown(lastShyTime, ctx.actor().getUniqueId(), cooldownMs)) {
                     return true;
                 }
-                return ctx.pet().playAction(GeneralActions.shyDodge());
+                PetAction action = shyPoolCache.pickRandom(
+                    triggers,
+                    settings.nonOwnerPool(),
+                    actionRegistry,
+                    ctx.pet().appearance().entityType()
+                );
+                return action != null && ctx.pet().playAction(action);
             }
         };
     }
@@ -218,6 +290,34 @@ public final class DefaultInteractionHandlers {
                 return true;
             }
         };
+    }
+
+    private static final class EntityBoundPoolCache {
+
+        private volatile long cachedTriggerRev = -1L;
+        private volatile long cachedRegistryRev = -1L;
+        private final ConcurrentHashMap<com.github.retrooper.packetevents.protocol.entity.type.EntityType, CompiledActionPool.BoundPool> byType =
+            new ConcurrentHashMap<>();
+
+        @org.jetbrains.annotations.Nullable PetAction pickRandom(
+            ActionTriggerConfig triggers,
+            CompiledActionPool sourcePool,
+            ActionRegistryImpl registry,
+            com.github.retrooper.packetevents.protocol.entity.type.EntityType entityType
+        ) {
+            long trigRev = triggers.revision();
+            long regRev = registry.revision();
+            if (trigRev != cachedTriggerRev || regRev != cachedRegistryRev) {
+                byType.clear();
+                cachedTriggerRev = trigRev;
+                cachedRegistryRev = regRev;
+            }
+            CompiledActionPool.BoundPool bound = byType.computeIfAbsent(
+                entityType,
+                et -> sourcePool.bind(registry, et)
+            );
+            return bound.createRandom();
+        }
     }
 
     private static boolean isOnCooldown(ConcurrentHashMap<UUID, Long> map, UUID uuid, long cooldownMs) {

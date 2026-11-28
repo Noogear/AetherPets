@@ -45,9 +45,6 @@ public record MainConfig(
     @Comment("发包实体交互与碰撞箱配置")
     InteractionSettings interaction,
 
-    @Comment("主人动作感知与宠物自动反应配置")
-    ReactionSettings reactions,
-
     @Comment("权限检查与缓存性能优化配置（支持 LuckPerms 联动）")
     PermissionSettings permissions,
 
@@ -73,9 +70,6 @@ public record MainConfig(
         }
         if (interaction == null) {
             interaction = InteractionSettings.DEFAULT;
-        }
-        if (reactions == null) {
-            reactions = ReactionSettings.DEFAULT;
         }
         if (permissions == null) {
             permissions = PermissionSettings.DEFAULT;
@@ -104,6 +98,11 @@ public record MainConfig(
     public enum EquipMode {
         COSMETIC,
         PHYSICAL
+    }
+
+    public enum FollowMode {
+        COMFORT_HOVER,
+        SHOULDER_FOLLOW
     }
 
     public enum BillboardMode {
@@ -203,12 +202,6 @@ public record MainConfig(
         @Default("0.0")
         private double defaultHeightOffset = 0.0;
 
-        @Key("idle-action-delay-ticks")
-        @Comment("主人原地静止多久后自动触发待机动作（单位：tick，默认 100 ticks = 5 秒）")
-        @Range(min = 20, max = 72000, clamp = true)
-        @Default("100")
-        private int idleActionDelayTicks = 100;
-
         @Key("max-nickname-length")
         @Comment("宠物自定义昵称最大字符长度（不含格式化标签，防止恶意超长文本）")
         @Range(min = 1, max = 128, clamp = true)
@@ -246,10 +239,6 @@ public record MainConfig(
             return defaultHeightOffset;
         }
 
-        public int idleActionDelayTicks() {
-            return idleActionDelayTicks;
-        }
-
         public int maxNicknameLength() {
             return maxNicknameLength;
         }
@@ -264,8 +253,25 @@ public record MainConfig(
     }
 
     public static final class MovementSettings {
+        @Key("follow-mode")
+        @Comment("跟随模式: COMFORT_HOVER（推荐，舒适半径内原地悬停并面向主人，转视角绝不乱跑）/ SHOULDER_FOLLOW（肩侧伴飞，静止转视角时锁定位置）")
+        @Default("COMFORT_HOVER")
+        private FollowMode followMode = FollowMode.COMFORT_HOVER;
+
+        @Key("comfort-radius")
+        @Comment("COMFORT_HOVER 模式下的舒适悬停外半径（格；主人移动超出此距离时才温柔跟上）")
+        @Range(min = 1.0, max = 8.0, clamp = true)
+        @Default("2.2")
+        private double comfortRadius = 2.2;
+
+        @Key("stop-radius")
+        @Comment("COMFORT_HOVER 模式下的追随停靠目标半径（格；需小于等于 comfort-radius）")
+        @Range(min = 0.8, max = 6.0, clamp = true)
+        @Default("1.5")
+        private double stopRadius = 1.5;
+
         @Key("shoulder-offset")
-        @Comment("默认肩部跟随偏移（x=右肩横向，y=相对眼高垂直偏移，z=前后偏移，负数为身后）")
+        @Comment("SHOULDER_FOLLOW 模式下的默认肩部偏移（x=右肩横向，y=相对眼高垂直偏移，z=前后偏移，负数为身后）")
         private Vec3 shoulderOffset = new Vec3(0.9, 0.35, -0.75);
 
         @Key("max-speed")
@@ -314,9 +320,27 @@ public record MainConfig(
 
         @PostLoad
         void validate() {
+            if (followMode == null) {
+                followMode = FollowMode.COMFORT_HOVER;
+            }
+            if (stopRadius > comfortRadius) {
+                stopRadius = comfortRadius;
+            }
             if (shoulderOffset == null) {
                 shoulderOffset = new Vec3(0.9, 0.35, -0.75);
             }
+        }
+
+        public FollowMode followMode() {
+            return followMode;
+        }
+
+        public double comfortRadius() {
+            return comfortRadius;
+        }
+
+        public double stopRadius() {
+            return stopRadius;
         }
 
         public Vec3 shoulderOffset() {
@@ -366,9 +390,9 @@ public record MainConfig(
         int viewerRefreshIntervalTicks,
 
         @Key("lod-idle-interval-ticks")
-        @Comment("主人静止且无动作时的降频同步间隔（单位：tick，设为 2 可直接减半静止悬浮发包量）")
+        @Comment("主人静止且无动作时的降频同步间隔（单位：tick；设为 1 保持 20Hz 呼吸起伏丝滑无顿挫，不呼吸时底层发包器会自动零发包）")
         @Range(min = 1, max = 20, clamp = true)
-        @Default("2")
+        @Default("1")
         int lodIdleIntervalTicks,
 
         @Key("move-epsilon")
@@ -401,7 +425,7 @@ public record MainConfig(
         @Default("1")
         int snapshotIntervalTicks
     ) {
-        public static final PerformanceSettings DEFAULT = new PerformanceSettings(36.0, 10, 2, 0.002, 1.0f, 40, 0, 1);
+        public static final PerformanceSettings DEFAULT = new PerformanceSettings(36.0, 10, 1, 0.002, 1.0f, 40, 0, 1);
 
         public double viewDistanceSq() {
             return viewDistance * viewDistance;
@@ -438,17 +462,6 @@ public record MainConfig(
         @Default("150")
         long debounceMs,
 
-        @Key("petting-enabled")
-        @Comment("是否允许主人右键抚摸宠物触发互动情绪动作与特效")
-        @Default("true")
-        boolean pettingEnabled,
-
-        @Key("petting-cooldown-ms")
-        @Comment("主人抚摸宠物冷却时间（毫秒）")
-        @Range(min = 0, max = 60000, clamp = true)
-        @Default("1200")
-        long pettingCooldownMs,
-
         @Key("sneak-right-click-menu")
         @Comment("是否允许主人潜行右键宠物快捷打开管理菜单")
         @Default("true")
@@ -462,46 +475,21 @@ public record MainConfig(
         @Key("equip-mode")
         @Comment("右键穿戴模式: COSMETIC（纯外观投影，不消耗背包物品）/ PHYSICAL（真实消耗背包物品并在卸下时返还）")
         @Default("COSMETIC")
-        EquipMode equipMode
+        EquipMode equipMode,
+
+        @Key("equip-require-sneak")
+        @Comment("是否要求潜行（Shift+右键）携带物品时才为宠物换装（避免普通手持物品右键抚摸时误换装；空手潜行右键仍会打开菜单）")
+        @Default("true")
+        boolean equipRequireSneak
     ) {
         public static final InteractionSettings DEFAULT = new InteractionSettings(
-            HitboxMode.INTERACTION_ENTITY, 0.8f, 0.9f, 150L, true, 1200L, true, true, EquipMode.COSMETIC
+            HitboxMode.INTERACTION_ENTITY, 0.8f, 0.9f, 150L, true, true, EquipMode.COSMETIC, true
         );
 
         public InteractionSettings {
             if (hitboxMode == null) hitboxMode = HitboxMode.INTERACTION_ENTITY;
             if (equipMode == null) equipMode = EquipMode.COSMETIC;
         }
-    }
-
-    public record ReactionSettings(
-        @Comment("是否启用主人动作感知（如潜行休息、睡觉、进食乞讨、受伤护主、点头/摇头彩蛋）")
-        @Default("true")
-        boolean enabled,
-
-        @Key("sustained-hold-ticks")
-        @Comment("持续姿态（如潜行、滑翔、举手）触发防抖延迟（单位：tick，避免快速连按抽搐）")
-        @Range(min = 1, max = 60, clamp = true)
-        @Default("6")
-        int sustainedHoldTicks,
-
-        @Key("cooldown-ticks")
-        @Comment("单次脉冲反应动作触发冷却（单位：tick，30 ticks = 1.5 秒）")
-        @Range(min = 5, max = 400, clamp = true)
-        @Default("30")
-        int cooldownTicks,
-
-        @Key("gestures-enabled")
-        @Comment("是否启用主人快速点头 / 摇头微动作识别彩蛋（基于视差采样，零 Bukkit 事件开销）")
-        @Default("true")
-        boolean gesturesEnabled,
-
-        @Key("combat-mirror-enabled")
-        @Comment("主人挥臂或攻击时宠物是否同步摆出警戒/攻击响应动作")
-        @Default("true")
-        boolean combatMirrorEnabled
-    ) {
-        public static final ReactionSettings DEFAULT = new ReactionSettings(true, 6, 30, true, true);
     }
 
     public record PermissionSettings(

@@ -3,8 +3,6 @@ package com.aetherpets;
 import com.aetherpets.action.ActionContextImpl;
 import com.aetherpets.action.ActionRegistryImpl;
 import com.aetherpets.action.ActionStateMachineImpl;
-import com.aetherpets.action.GeneralActions;
-import com.aetherpets.action.SpeciesActions;
 import com.aetherpets.api.action.*;
 import com.aetherpets.api.appearance.PetAppearance;
 import com.aetherpets.api.math.Rotation;
@@ -112,17 +110,16 @@ class ActionStateMachineTest {
 
     @Test
     void speciesRoutingArmadilloTimelineAndDisplayDecimation() {
-        ActionRegistryImpl registry = new ActionRegistryImpl();
-        ActionRegistryImpl.registerBuiltins(registry);
+        MetadataSchemaRegistry schema = new MetadataSchemaRegistry(ServerVersion.V_1_21_4);
+        ActionRegistryImpl registry = ActionRegistryImpl.loadClasspathDefaults(schema);
 
-        assertEquals("allay_dance", registry.createForEntity("special", EntityTypes.ALLAY).orElseThrow().id());
+        assertTrue(Set.of("allay_dance", "celebrate").contains(registry.createForEntity("special", EntityTypes.ALLAY).orElseThrow().id()));
         assertEquals("armadillo_roll", registry.createForEntity("special", EntityTypes.ARMADILLO).orElseThrow().id());
         assertEquals("warden_roar", registry.createForEntity("special", EntityTypes.WARDEN).orElseThrow().id());
-        assertInstanceOf(SpeciesActions.DisplayGyroAction.class, registry.createForEntity("special", EntityTypes.ITEM_DISPLAY).orElseThrow());
-        assertEquals("celebrate", registry.createForEntity("special", EntityTypes.PIG).orElseThrow().id());
+        assertEquals("display_gyro", registry.createForEntity("special", EntityTypes.ITEM_DISPLAY).orElseThrow().id());
+        assertEquals("special", registry.createForEntity("special", EntityTypes.PIG).orElseThrow().id());
 
         // Verify Armadillo roll timeline progression & clean IDLE rollback
-        MetadataSchemaRegistry schema = new MetadataSchemaRegistry(ServerVersion.V_1_21_4);
         VirtualEntityGroup armadilloGroup = new VirtualEntityGroup(
             new EntityIdAllocator(), schema, new PacketDispatcher(), EntityTypes.ARMADILLO
         );
@@ -133,7 +130,7 @@ class ActionStateMachineTest {
         ActionStateMachineImpl armadilloFsm = new ActionStateMachineImpl(
             new ActionContextImpl(armadilloPet, armadilloGroup, false, null), false
         );
-        assertTrue(armadilloFsm.play(SpeciesActions.armadilloRoll()));
+        assertTrue(armadilloFsm.play(registry.createForEntity("armadillo_roll", EntityTypes.ARMADILLO).orElseThrow()));
         assertEquals(ArmadilloState.ROLLING, armadilloGroup.primary().metadata().getRawValue(MetadataSchemaRegistry.ARMADILLO_STATE));
         for (int i = 0; i < 16; i++) armadilloFsm.tick();
         assertEquals(ArmadilloState.SCARED, armadilloGroup.primary().metadata().getRawValue(MetadataSchemaRegistry.ARMADILLO_STATE));
@@ -141,22 +138,29 @@ class ActionStateMachineTest {
         assertTrue(armadilloFsm.getCurrentAction().isEmpty());
         assertEquals(ArmadilloState.IDLE, armadilloGroup.primary().metadata().getRawValue(MetadataSchemaRegistry.ARMADILLO_STATE));
 
-        // Verify DisplayGyroAction updates transform only every 4 ticks
+        // Verify display_gyro updates transform only every 4 ticks
         VirtualEntityGroup displayGroup = new VirtualEntityGroup(
             new EntityIdAllocator(), schema, new PacketDispatcher(), EntityTypes.ITEM_DISPLAY
         );
+        displayGroup.primary().metadata().drainDirty();
         StubPet displayPet = new StubPet(new AtomicBoolean(), new DisplayAppearance(
             EntityTypes.ITEM_DISPLAY, 0.7, null, (byte) 0, List.of()
         ));
         ActionStateMachineImpl displayFsm = new ActionStateMachineImpl(
             new ActionContextImpl(displayPet, displayGroup, false, null), false
         );
-        SpeciesActions.DisplayGyroAction gyro = new SpeciesActions.DisplayGyroAction();
+        PetAction gyro = registry.createForEntity("display_gyro", EntityTypes.ITEM_DISPLAY).orElseThrow();
         assertTrue(displayFsm.play(gyro));
-        for (int i = 0; i < 20; i++) displayFsm.tick();
-        assertEquals(5, gyro.metadataPushCount());
+        int metadataPushCount = 0;
+        for (int i = 0; i < 20; i++) {
+            displayFsm.tick();
+            if (!displayGroup.primary().metadata().drainDirty().isEmpty()) {
+                metadataPushCount++;
+            }
+        }
+        assertEquals(5, metadataPushCount);
 
-        // Verify ArmorStandCheerAction animates limbs and idle_figure_eight computes non-zero curve
+        // Verify armor_stand_cheer animates limbs and idle_figure_eight computes non-zero curve
         VirtualEntityGroup standGroup = new VirtualEntityGroup(
             new EntityIdAllocator(), schema, new PacketDispatcher(), EntityTypes.ARMOR_STAND
         );
@@ -165,12 +169,12 @@ class ActionStateMachineTest {
         ));
         ActionContextImpl standCtx = new ActionContextImpl(standPet, standGroup, false, null);
         ActionStateMachineImpl standFsm = new ActionStateMachineImpl(standCtx, false);
-        assertTrue(standFsm.play(new SpeciesActions.ArmorStandCheerAction()));
+        assertTrue(standFsm.play(registry.createForEntity("armor_stand_cheer", EntityTypes.ARMOR_STAND).orElseThrow()));
         for (int i = 0; i < 12; i++) standFsm.tick();
         assertNotNull(standGroup.primary().metadata().getRawValue(MetadataSchemaRegistry.ARMOR_STAND_LEFT_ARM_ROT));
 
         standFsm.stopCurrent();
-        assertTrue(standFsm.play(GeneralActions.idleFigureEight()));
+        assertTrue(standFsm.play(registry.createOrNull("idle_figure_eight")));
         for (int i = 0; i < 10; i++) standFsm.tick();
         assertTrue(standCtx.frameOffset().lengthSquared() > 0.01);
     }

@@ -3,6 +3,7 @@ package com.aetherpets.appearance;
 import com.aetherpets.api.appearance.MetadataTrait;
 import com.aetherpets.api.appearance.MetadataWriter;
 import com.github.retrooper.packetevents.protocol.entity.data.EntityDataType;
+import com.github.retrooper.packetevents.protocol.entity.data.EntityDataTypes;
 import com.github.retrooper.packetevents.protocol.entity.pose.EntityPose;
 import com.github.retrooper.packetevents.protocol.entity.type.EntityType;
 
@@ -53,7 +54,24 @@ public final class TraitLibrary {
 
             @Override
             public void apply(MetadataWriter writer, EntityType entityType) {
-                writer.setBaby(baby);
+                int index = EntityCapabilities.babyMetadataIndex(entityType);
+                if (index >= 0) {
+                    writer.setCustomRaw(index, EntityDataTypes.BOOLEAN, baby);
+                }
+            }
+        };
+    }
+
+    public static MetadataTrait elytraFlying(boolean flying) {
+        return new MetadataTrait() {
+            @Override
+            public String id() {
+                return "elytra_flying";
+            }
+
+            @Override
+            public void apply(MetadataWriter writer, EntityType entityType) {
+                writer.setElytraFlying(flying);
             }
         };
     }

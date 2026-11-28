@@ -2,9 +2,12 @@ package com.aetherpets.packet;
 
 import com.aetherpets.api.math.Vec3;
 import com.aetherpets.config.MainConfig;
+import com.github.retrooper.packetevents.manager.server.ServerVersion;
+import com.github.retrooper.packetevents.protocol.component.builtin.item.ItemSwingAnimation;
 import com.github.retrooper.packetevents.protocol.entity.type.EntityType;
 import com.github.retrooper.packetevents.protocol.entity.type.EntityTypes;
 import com.github.retrooper.packetevents.protocol.particle.Particle;
+import com.github.retrooper.packetevents.protocol.player.InteractionHand;
 import com.github.retrooper.packetevents.protocol.player.User;
 import com.github.retrooper.packetevents.protocol.player.UserProfile;
 import com.github.retrooper.packetevents.protocol.sound.Sound;
@@ -17,8 +20,10 @@ import com.github.retrooper.packetevents.wrapper.play.server.WrapperPlayServerEn
 import com.github.retrooper.packetevents.wrapper.play.server.WrapperPlayServerEntityHeadLook;
 import com.github.retrooper.packetevents.wrapper.play.server.WrapperPlayServerEntityStatus;
 import com.github.retrooper.packetevents.wrapper.play.server.WrapperPlayServerEntityTeleport;
+import com.github.retrooper.packetevents.wrapper.play.server.WrapperPlayServerHurtAnimation;
 import com.github.retrooper.packetevents.wrapper.play.server.WrapperPlayServerParticle;
 import com.github.retrooper.packetevents.wrapper.play.server.WrapperPlayServerSoundEffect;
+import com.github.retrooper.packetevents.wrapper.play.server.WrapperPlayServerSwingAnimation;
 import net.kyori.adventure.text.Component;
 import org.jetbrains.annotations.Nullable;
 
@@ -32,6 +37,9 @@ import java.util.function.Consumer;
  * atomic bundles and zero-copy shared fan-out.
  */
 public final class VirtualEntityGroup {
+
+    private static final ItemSwingAnimation DEFAULT_SWING_ANIMATION =
+        new ItemSwingAnimation(ItemSwingAnimation.Type.WHACK, 6);
 
     private final EntityIdAllocator idAllocator;
     private final MetadataSchemaRegistry schema;
@@ -145,18 +153,25 @@ public final class VirtualEntityGroup {
             if (hitbox != null) {
                 destroyEntityForViewers(hitbox.entityId());
                 hitbox = null;
-                refreshPassengers();
             }
             return;
         }
 
         boolean newlyCreated = false;
         if (hitbox == null) {
-            hitbox = new VirtualEntity(idAllocator.nextId(), UUID.randomUUID(), EntityTypes.INTERACTION, schema);
+            hitbox = new VirtualEntity(
+                idAllocator.nextId(),
+                UUID.randomUUID(),
+                EntityTypes.INTERACTION,
+                schema,
+                primary.moveEpsilonSq(),
+                360.0f,
+                primary.forceTeleportInterval()
+            );
+            hitbox.resetPositionTracking(lastKnownX, lastKnownY, lastKnownZ, 0.0f, 0.0f);
             newlyCreated = true;
         }
         hitbox.metadata().setInteractionSize(width, height, true);
-        refreshPassengers();
 
         if (newlyCreated && !viewerUsers.isEmpty()) {
             spawnScratch.clear();
@@ -166,12 +181,9 @@ public final class VirtualEntityGroup {
     }
 
     private void refreshPassengers() {
-        if (nametag != null && hitbox != null) {
-            primary.setPassengers(nametag.entityId(), hitbox.entityId());
-        } else if (nametag != null) {
+        // Mount only the nametag on primary so the interaction hitbox stays aligned at the entity body base
+        if (nametag != null) {
             primary.setPassengers(nametag.entityId());
-        } else if (hitbox != null) {
-            primary.setPassengers(hitbox.entityId());
         } else {
             primary.setPassengers();
         }
@@ -199,7 +211,7 @@ public final class VirtualEntityGroup {
         if (hitbox != null) {
             hitbox.appendSpawnPackets(x, y, z, 0.0f, 0.0f, spawnScratch);
         }
-        if (nametag != null || hitbox != null) {
+        if (nametag != null) {
             refreshPassengers();
             primary.appendDirtyPackets(spawnScratch);
         }
@@ -224,6 +236,12 @@ public final class VirtualEntityGroup {
         }
     }
 
+    public boolean hasPendingDirty() {
+        return primary.hasPendingDirty()
+            || (nametag != null && nametag.hasPendingDirty())
+            || (hitbox != null && hitbox.hasPendingDirty());
+    }
+
     public void syncPositionAndDirty(double x, double y, double z, float yaw, float pitch) {
         this.lastKnownX = x;
         this.lastKnownY = y;
@@ -235,6 +253,7 @@ public final class VirtualEntityGroup {
             }
             if (hitbox != null) {
                 hitbox.clearDirtyFlags();
+                hitbox.resetPositionTracking(x, y, z, 0.0f, 0.0f);
             }
             primary.resetPositionTracking(x, y, z, yaw, pitch);
             return;
@@ -247,6 +266,7 @@ public final class VirtualEntityGroup {
             nametag.appendDirtyPackets(tickScratch);
         }
         if (hitbox != null) {
+            hitbox.appendMovePackets(x, y, z, 0.0f, 0.0f, tickScratch);
             hitbox.appendDirtyPackets(tickScratch);
         }
         if (!tickScratch.isEmpty()) {
@@ -259,6 +279,9 @@ public final class VirtualEntityGroup {
         this.lastKnownY = y;
         this.lastKnownZ = z;
         primary.resetPositionTracking(x, y, z, yaw, pitch);
+        if (hitbox != null) {
+            hitbox.resetPositionTracking(x, y, z, 0.0f, 0.0f);
+        }
         if (viewerUsers.isEmpty()) {
             return;
         }
@@ -271,13 +294,47 @@ public final class VirtualEntityGroup {
             false
         ));
         tickScratch.add(new WrapperPlayServerEntityHeadLook(primary.entityId(), yaw));
+        if (hitbox != null) {
+            tickScratch.add(new WrapperPlayServerEntityTeleport(
+                hitbox.entityId(),
+                new Vector3d(x, y, z),
+                0.0f,
+                0.0f,
+                false
+            ));
+        }
         dispatcher.broadcastAtomicBundle(viewerUsers.values(), tickScratch);
     }
 
     public void sendAnimation(WrapperPlayServerEntityAnimation.EntityAnimationType type) {
-        if (!viewerUsers.isEmpty()) {
-            dispatcher.broadcastSharedPacket(viewerUsers.values(), new WrapperPlayServerEntityAnimation(primary.entityId(), type));
+        if (!viewerUsers.isEmpty() && type != null) {
+            PacketWrapper<?> packet = buildAnimationPacket(primary.entityId(), type, schema.serverVersion());
+            dispatcher.broadcastSharedPacket(viewerUsers.values(), packet);
         }
+    }
+
+    /**
+     * Builds the version-appropriate entity animation packet: MC 26.3+ removed {@code SWING_MAIN_ARM},
+     * {@code SWING_OFF_HAND}, and {@code HURT} IDs from {@link WrapperPlayServerEntityAnimation}
+     * in favor of dedicated {@link WrapperPlayServerSwingAnimation} and {@link WrapperPlayServerHurtAnimation}.
+     */
+    public static PacketWrapper<?> buildAnimationPacket(
+        int entityId,
+        WrapperPlayServerEntityAnimation.EntityAnimationType type,
+        ServerVersion serverVersion
+    ) {
+        if (type == WrapperPlayServerEntityAnimation.EntityAnimationType.HURT) {
+            return new WrapperPlayServerHurtAnimation(entityId, 0.0f);
+        }
+        if (serverVersion != null && serverVersion.isNewerThanOrEquals(ServerVersion.V_26_3)) {
+            if (type == WrapperPlayServerEntityAnimation.EntityAnimationType.SWING_MAIN_ARM) {
+                return new WrapperPlayServerSwingAnimation(entityId, InteractionHand.MAIN_HAND, DEFAULT_SWING_ANIMATION);
+            }
+            if (type == WrapperPlayServerEntityAnimation.EntityAnimationType.SWING_OFF_HAND) {
+                return new WrapperPlayServerSwingAnimation(entityId, InteractionHand.OFF_HAND, DEFAULT_SWING_ANIMATION);
+            }
+        }
+        return new WrapperPlayServerEntityAnimation(entityId, type);
     }
 
     public void sendStatus(int status) {

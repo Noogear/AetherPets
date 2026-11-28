@@ -2,11 +2,15 @@ package com.aetherpets.reaction;
 
 import com.aetherpets.action.ActionRegistryImpl;
 import com.aetherpets.action.ActionStateMachineImpl;
+import com.aetherpets.action.script.ActionTriggerConfig;
+import com.aetherpets.action.script.ActionTriggerConfig.ImpulseRule;
+import com.aetherpets.action.script.ActionTriggerConfig.ReactionTriggerSettings;
+import com.aetherpets.action.script.ActionTriggerConfig.SustainedRule;
+import com.aetherpets.action.script.CompiledActionPool;
 import com.aetherpets.api.action.ActionCategory;
 import com.aetherpets.api.action.ActionRegistry;
 import com.aetherpets.api.action.ActionStateMachine;
 import com.aetherpets.api.action.PetAction;
-import com.aetherpets.config.MainConfig;
 import com.aetherpets.runtime.OwnerStateBuffer;
 import com.github.retrooper.packetevents.protocol.entity.type.EntityType;
 import org.jetbrains.annotations.Nullable;
@@ -16,9 +20,17 @@ import java.util.Optional;
 /**
  * Single-writer per-pet controller converting triple-buffered owner pose masks, net/event impulses,
  * and sliding-window head gestures into species-polymorphic {@link ActionCategory#REACTION} actions
- * with zero per-tick {@link Optional} allocations and early idle exits.
+ * using load-time compiled bitmasks and pre-bound action pools (zero runtime lookups).
  */
 public final class OwnerReactionController {
+
+    private static final int SLOT_NONE = -1;
+    private static final int SLOT_SLEEP = 0;
+    private static final int SLOT_GLIDE = 1;
+    private static final int SLOT_SWIM = 2;
+    private static final int SLOT_SPRINT = 3;
+    private static final int SLOT_SNEAK = 4;
+    private static final int SLOT_RIDE = 5;
 
     private final ActionRegistry actionRegistry;
     private final @Nullable ActionRegistryImpl fastRegistry;
@@ -29,9 +41,25 @@ public final class OwnerReactionController {
 
     private boolean wasAirborne;
     private int impulseCooldown;
-    private @Nullable String pendingSustainedId;
+    private int pendingSustainedSlot = SLOT_NONE;
     private int sustainedHoldTicks;
-    private @Nullable String activeSustainedId;
+    private int activeSustainedSlot = SLOT_NONE;
+    private @Nullable String activeSustainedActionId;
+
+    private long boundTriggerRevision = -1L;
+    private long boundRegistryRevision = -1L;
+    private CompiledActionPool.BoundPool boundSleep = CompiledActionPool.BoundPool.EMPTY;
+    private CompiledActionPool.BoundPool boundGlide = CompiledActionPool.BoundPool.EMPTY;
+    private CompiledActionPool.BoundPool boundSwim = CompiledActionPool.BoundPool.EMPTY;
+    private CompiledActionPool.BoundPool boundSprint = CompiledActionPool.BoundPool.EMPTY;
+    private CompiledActionPool.BoundPool boundSneak = CompiledActionPool.BoundPool.EMPTY;
+    private CompiledActionPool.BoundPool boundRide = CompiledActionPool.BoundPool.EMPTY;
+    private CompiledActionPool.BoundPool boundHurt = CompiledActionPool.BoundPool.EMPTY;
+    private CompiledActionPool.BoundPool boundAttack = CompiledActionPool.BoundPool.EMPTY;
+    private CompiledActionPool.BoundPool boundConsume = CompiledActionPool.BoundPool.EMPTY;
+    private CompiledActionPool.BoundPool boundJump = CompiledActionPool.BoundPool.EMPTY;
+    private CompiledActionPool.BoundPool boundNod = CompiledActionPool.BoundPool.EMPTY;
+    private CompiledActionPool.BoundPool boundShake = CompiledActionPool.BoundPool.EMPTY;
 
     public OwnerReactionController(
         ActionRegistry actionRegistry,
@@ -45,15 +73,17 @@ public final class OwnerReactionController {
         this.entityType = entityType;
     }
 
-    public void tick(OwnerStateBuffer.OwnerState state, int pendingPulses, MainConfig.ReactionSettings cfg) {
+    public void tick(OwnerStateBuffer.OwnerState state, int pendingPulses, ActionTriggerConfig cfg) {
         if (state == null || !state.alive || state.hidden) {
             stopSustainedIfActive();
             return;
         }
-        if (!cfg.enabled()) {
+        ReactionTriggerSettings r = cfg != null ? cfg.reactions() : ReactionTriggerSettings.defaults();
+        if (!r.enabled()) {
             actionMachine.stopCategory(ActionCategory.REACTION);
-            activeSustainedId = null;
-            pendingSustainedId = null;
+            activeSustainedSlot = SLOT_NONE;
+            activeSustainedActionId = null;
+            pendingSustainedSlot = SLOT_NONE;
             sustainedHoldTicks = 0;
             return;
         }
@@ -70,99 +100,216 @@ public final class OwnerReactionController {
         }
         wasAirborne = airborne;
 
-        // Shortest fast path: owner has no active flags, impulses, gestures, or active reaction
-        if (flags == 0
+        int maskedFlags = flags & r.enabledSustainedStateMask();
+        int impMask = r.enabledImpulseMask();
+
+        // Shortest fast path: owner has no enabled active pose, impulses, gestures, or active reaction
+        if (maskedFlags == 0
             && effectivePulses == 0
-            && !cfg.gesturesEnabled()
-            && activeSustainedId == null
-            && pendingSustainedId == null
+            && impMask == 0
+            && activeSustainedSlot == SLOT_NONE
+            && pendingSustainedSlot == SLOT_NONE
             && impulseCooldown == 0) {
             return;
         }
 
-        OwnerGestureDetector.Gesture gesture = cfg.gesturesEnabled()
-            ? gestureDetector.sample(state.yaw, state.pitch)
+        long trigRev = cfg != null ? cfg.revision() : 0L;
+        long regRev = fastRegistry != null ? fastRegistry.revision() : 0L;
+        if (trigRev != boundTriggerRevision || regRev != boundRegistryRevision) {
+            rebindPools(r, trigRev, regRev);
+        }
+
+        boolean detectNod = (impMask & ReactionTriggerSettings.IMP_NOD) != 0;
+        boolean detectShake = (impMask & ReactionTriggerSettings.IMP_SHAKE) != 0;
+        OwnerGestureDetector.Gesture gesture = (detectNod || detectShake)
+            ? gestureDetector.sample(
+                state.yaw,
+                state.pitch,
+                detectNod,
+                r.nodMinDeltaDeg(),
+                r.nodWindowTicks(),
+                r.nodCooldownTicks(),
+                detectShake,
+                r.shakeMinDeltaDeg(),
+                r.shakeWindowTicks(),
+                r.shakeCooldownTicks()
+            )
             : OwnerGestureDetector.Gesture.NONE;
 
         if ((effectivePulses != 0 || gesture != OwnerGestureDetector.Gesture.NONE)
             && impulseCooldown == 0
             && !isBusyAboveReaction()) {
-            String impulseAction = resolveImpulseAction(effectivePulses, gesture, flags, cfg);
-            if (impulseAction != null && triggerSemantic(impulseAction)) {
-                activeSustainedId = null;
+            if (tryDispatchImpulse(effectivePulses, gesture, flags, impMask, r)) {
+                activeSustainedSlot = SLOT_NONE;
+                activeSustainedActionId = null;
+                pendingSustainedSlot = SLOT_NONE;
                 sustainedHoldTicks = 0;
-                impulseCooldown = cfg.cooldownTicks();
                 return;
             }
         }
 
-        String desiredSustained = flags != 0 ? resolveSustainedAction(flags) : null;
-        if (desiredSustained == null) {
-            pendingSustainedId = null;
+        if (maskedFlags == 0) {
+            pendingSustainedSlot = SLOT_NONE;
             sustainedHoldTicks = 0;
             stopSustainedIfActive();
             return;
         }
 
-        if (desiredSustained.equals(activeSustainedId)) {
+        int desiredSlot = resolveSustainedSlot(maskedFlags);
+        if (desiredSlot == SLOT_NONE) {
+            pendingSustainedSlot = SLOT_NONE;
+            sustainedHoldTicks = 0;
+            stopSustainedIfActive();
+            return;
+        }
+
+        if (desiredSlot == activeSustainedSlot) {
             if (!actionMachine.hasActiveAction(ActionCategory.REACTION)) {
-                triggerSemantic(desiredSustained);
+                playSustainedSlot(desiredSlot, r);
             }
             return;
         }
 
-        if (desiredSustained.equals(pendingSustainedId)) {
+        if (desiredSlot == pendingSustainedSlot) {
             sustainedHoldTicks++;
         } else {
-            pendingSustainedId = desiredSustained;
+            pendingSustainedSlot = desiredSlot;
             sustainedHoldTicks = 1;
         }
 
-        if (sustainedHoldTicks >= cfg.sustainedHoldTicks() && impulseCooldown == 0 && !isBusyAboveReaction()) {
-            if (triggerSemantic(desiredSustained)) {
-                activeSustainedId = desiredSustained;
+        if (sustainedHoldTicks >= holdTicksForSlot(desiredSlot, r)
+            && impulseCooldown == 0
+            && !isBusyAboveReaction()) {
+            if (playSustainedSlot(desiredSlot, r)) {
+                activeSustainedSlot = desiredSlot;
             }
         }
     }
 
-    private @Nullable String resolveImpulseAction(
+    private void rebindPools(ReactionTriggerSettings r, long trigRev, long regRev) {
+        if (fastRegistry != null) {
+            boundSleep = r.sleep().pool().bind(fastRegistry, entityType);
+            boundGlide = r.glide().pool().bind(fastRegistry, entityType);
+            boundSwim = r.swim().pool().bind(fastRegistry, entityType);
+            boundSprint = r.sprint().pool().bind(fastRegistry, entityType);
+            boundSneak = r.sneak().pool().bind(fastRegistry, entityType);
+            boundRide = r.ride().pool().bind(fastRegistry, entityType);
+            boundHurt = r.hurt().pool().bind(fastRegistry, entityType);
+            boundAttack = r.attack().pool().bind(fastRegistry, entityType);
+            boundConsume = r.consume().pool().bind(fastRegistry, entityType);
+            boundJump = r.jump().pool().bind(fastRegistry, entityType);
+            boundNod = r.nod().pool().bind(fastRegistry, entityType);
+            boundShake = r.shake().pool().bind(fastRegistry, entityType);
+        }
+        boundTriggerRevision = trigRev;
+        boundRegistryRevision = regRev;
+    }
+
+    private boolean tryDispatchImpulse(
         int pulses,
         OwnerGestureDetector.Gesture gesture,
         int flags,
-        MainConfig.ReactionSettings cfg
+        int impMask,
+        ReactionTriggerSettings r
     ) {
-        if ((pulses & OwnerStateBuffer.PULSE_HURT) != 0) {
-            return ReactionActions.REACT_ALARM;
+        if ((pulses & OwnerStateBuffer.PULSE_HURT) != 0 && (impMask & ReactionTriggerSettings.IMP_HURT) != 0) {
+            return playImpulseRule(r.hurt(), boundHurt);
         }
-        if ((pulses & OwnerStateBuffer.PULSE_CONSUME) != 0) {
-            return ReactionActions.REACT_BEG;
+        if ((pulses & OwnerStateBuffer.PULSE_CONSUME) != 0 && (impMask & ReactionTriggerSettings.IMP_CONSUME) != 0) {
+            return playImpulseRule(r.consume(), boundConsume);
         }
-        if (cfg.combatMirrorEnabled() && (pulses & (OwnerStateBuffer.PULSE_ATTACK | OwnerStateBuffer.PULSE_SWING)) != 0) {
-            return ReactionActions.REACT_STRIKE;
+        if ((pulses & OwnerStateBuffer.PULSE_ATTACK) != 0 && (impMask & ReactionTriggerSettings.IMP_ATTACK) != 0) {
+            return playImpulseRule(r.attack(), boundAttack);
         }
-        if (gesture == OwnerGestureDetector.Gesture.NOD) {
-            return ReactionActions.REACT_NOD;
+        if (gesture == OwnerGestureDetector.Gesture.NOD && (impMask & ReactionTriggerSettings.IMP_NOD) != 0) {
+            return playImpulseRule(r.nod(), boundNod);
         }
-        if (gesture == OwnerGestureDetector.Gesture.SHAKE) {
-            return ReactionActions.REACT_SHAKE;
+        if (gesture == OwnerGestureDetector.Gesture.SHAKE && (impMask & ReactionTriggerSettings.IMP_SHAKE) != 0) {
+            return playImpulseRule(r.shake(), boundShake);
         }
-        if ((pulses & OwnerStateBuffer.PULSE_JUMP) != 0 && (flags & OwnerStateBuffer.FLAG_SNEAKING) == 0) {
-            return ReactionActions.REACT_HOP;
+        if ((pulses & OwnerStateBuffer.PULSE_JUMP) != 0
+            && (impMask & ReactionTriggerSettings.IMP_JUMP) != 0
+            && (!r.jumpIgnoreWhileSneaking() || (flags & OwnerStateBuffer.FLAG_SNEAKING) == 0)) {
+            return playImpulseRule(r.jump(), boundJump);
         }
-        return null;
+        return false;
     }
 
-    private @Nullable String resolveSustainedAction(int flags) {
-        if ((flags & OwnerStateBuffer.FLAG_SLEEPING) != 0) {
-            return ReactionActions.REACT_SLEEP;
+    private boolean playImpulseRule(ImpulseRule rule, CompiledActionPool.BoundPool boundPool) {
+        PetAction action = fastRegistry != null
+            ? boundPool.createRandom()
+            : actionRegistry.createForEntity(rule.pool().pickId(), entityType).orElse(null);
+        if (action != null && actionMachine.play(action)) {
+            impulseCooldown = rule.cooldownTicks();
+            return true;
         }
-        if ((flags & (OwnerStateBuffer.FLAG_GLIDING | OwnerStateBuffer.FLAG_SPRINTING | OwnerStateBuffer.FLAG_SWIMMING)) != 0) {
-            return ReactionActions.REACT_BOOST;
+        return false;
+    }
+
+    private int resolveSustainedSlot(int maskedFlags) {
+        if ((maskedFlags & OwnerStateBuffer.FLAG_SLEEPING) != 0) {
+            return SLOT_SLEEP;
         }
-        if ((flags & (OwnerStateBuffer.FLAG_SNEAKING | OwnerStateBuffer.FLAG_RIDING)) != 0) {
-            return ReactionActions.REACT_REST;
+        if ((maskedFlags & OwnerStateBuffer.FLAG_GLIDING) != 0) {
+            return SLOT_GLIDE;
         }
-        return null;
+        if ((maskedFlags & OwnerStateBuffer.FLAG_SWIMMING) != 0) {
+            return SLOT_SWIM;
+        }
+        if ((maskedFlags & OwnerStateBuffer.FLAG_SPRINTING) != 0) {
+            return SLOT_SPRINT;
+        }
+        if ((maskedFlags & OwnerStateBuffer.FLAG_SNEAKING) != 0) {
+            return SLOT_SNEAK;
+        }
+        if ((maskedFlags & OwnerStateBuffer.FLAG_RIDING) != 0) {
+            return SLOT_RIDE;
+        }
+        return SLOT_NONE;
+    }
+
+    private int holdTicksForSlot(int slot, ReactionTriggerSettings r) {
+        return switch (slot) {
+            case SLOT_SLEEP -> r.sleep().holdTicks();
+            case SLOT_GLIDE -> r.glide().holdTicks();
+            case SLOT_SWIM -> r.swim().holdTicks();
+            case SLOT_SPRINT -> r.sprint().holdTicks();
+            case SLOT_SNEAK -> r.sneak().holdTicks();
+            case SLOT_RIDE -> r.ride().holdTicks();
+            default -> 12;
+        };
+    }
+
+    private boolean playSustainedSlot(int slot, ReactionTriggerSettings r) {
+        CompiledActionPool.BoundPool pool = switch (slot) {
+            case SLOT_SLEEP -> boundSleep;
+            case SLOT_GLIDE -> boundGlide;
+            case SLOT_SWIM -> boundSwim;
+            case SLOT_SPRINT -> boundSprint;
+            case SLOT_SNEAK -> boundSneak;
+            case SLOT_RIDE -> boundRide;
+            default -> CompiledActionPool.BoundPool.EMPTY;
+        };
+        PetAction action;
+        if (fastRegistry != null) {
+            action = pool.createRandom();
+        } else {
+            SustainedRule rule = switch (slot) {
+                case SLOT_SLEEP -> r.sleep();
+                case SLOT_GLIDE -> r.glide();
+                case SLOT_SWIM -> r.swim();
+                case SLOT_SPRINT -> r.sprint();
+                case SLOT_SNEAK -> r.sneak();
+                case SLOT_RIDE -> r.ride();
+                default -> null;
+            };
+            action = rule == null ? null : actionRegistry.createForEntity(rule.pool().pickId(), entityType).orElse(null);
+        }
+        if (action != null && actionMachine.play(action)) {
+            activeSustainedActionId = action.id();
+            return true;
+        }
+        return false;
     }
 
     private boolean isBusyAboveReaction() {
@@ -174,17 +321,13 @@ public final class OwnerReactionController {
         return current.isPresent() && current.get().category().defaultPriority() > ActionCategory.REACTION.defaultPriority();
     }
 
-    private boolean triggerSemantic(String semanticId) {
-        PetAction action = fastRegistry != null
-            ? fastRegistry.createForEntityOrNull(semanticId, entityType)
-            : actionRegistry.createForEntity(semanticId, entityType).orElse(null);
-        return action != null && actionMachine.play(action);
-    }
-
     private void stopSustainedIfActive() {
-        if (activeSustainedId != null) {
-            actionMachine.stop(activeSustainedId);
-            activeSustainedId = null;
+        if (activeSustainedSlot != SLOT_NONE) {
+            if (activeSustainedActionId != null) {
+                actionMachine.stop(activeSustainedActionId);
+                activeSustainedActionId = null;
+            }
+            activeSustainedSlot = SLOT_NONE;
         }
     }
 }

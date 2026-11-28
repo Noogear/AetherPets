@@ -121,8 +121,7 @@ class PermissionAndCommandAuditTest {
 
     @Test
     void actionRegistryDescribesEntityProfilesAccuratelyForCommandInspection() {
-        ActionRegistryImpl registry = new ActionRegistryImpl();
-        ActionRegistryImpl.registerBuiltins(registry);
+        ActionRegistryImpl registry = ActionRegistryImpl.loadClasspathDefaults(new MetadataSchemaRegistry(ServerVersion.V_1_21_4));
 
         var fox = registry.describeForEntity(EntityTypes.FOX);
         assertEquals(EntityCapabilities.Archetype.QUADRUPED, fox.archetype());

@@ -60,6 +60,9 @@ permissions:
   aetherpets.action.test:
     description: 使用 /aetherpets action test 临时预览并测试任意生物动作
     default: op
+  aetherpets.pet.allay:
+    description: 解锁默认入门宠物（灵韵悦灵）
+    default: true
   aetherpets.pet.*:
     description: 解锁所有默认宠物模板
     default: op

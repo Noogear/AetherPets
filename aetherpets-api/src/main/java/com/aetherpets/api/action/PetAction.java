@@ -17,6 +17,10 @@ public interface PetAction {
         return false;
     }
 
+    default boolean suppressesBobbing() {
+        return false;
+    }
+
     default void onStart(ActionContext ctx) {
     }
 

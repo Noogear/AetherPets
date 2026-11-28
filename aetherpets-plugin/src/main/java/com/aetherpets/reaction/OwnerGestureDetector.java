@@ -31,6 +31,32 @@ public final class OwnerGestureDetector {
     private int cooldownRemaining;
 
     public Gesture sample(float yaw, float pitch) {
+        return sample(
+            yaw,
+            pitch,
+            true,
+            PITCH_THRESHOLD,
+            WINDOW_TICKS,
+            COOLDOWN_TICKS,
+            true,
+            YAW_THRESHOLD,
+            WINDOW_TICKS,
+            COOLDOWN_TICKS
+        );
+    }
+
+    public Gesture sample(
+        float yaw,
+        float pitch,
+        boolean detectNod,
+        float nodMinDeltaDeg,
+        int nodWindowTicks,
+        int nodCooldownTicks,
+        boolean detectShake,
+        float shakeMinDeltaDeg,
+        int shakeWindowTicks,
+        int shakeCooldownTicks
+    ) {
         if (!initialized) {
             initialized = true;
             anchorYaw = yaw;
@@ -45,56 +71,58 @@ public final class OwnerGestureDetector {
             return Gesture.NONE;
         }
 
-        pitchWindowAge++;
-        if (pitchWindowAge > WINDOW_TICKS) {
-            pitchReversals = 0;
-            pitchDir = 0;
-            anchorPitch = pitch;
-            pitchWindowAge = 0;
-        }
-
-        yawWindowAge++;
-        if (yawWindowAge > WINDOW_TICKS) {
-            yawReversals = 0;
-            yawDir = 0;
-            anchorYaw = yaw;
-            yawWindowAge = 0;
-        }
-
-        float pitchDelta = pitch - anchorPitch;
-        if (Math.abs(pitchDelta) >= PITCH_THRESHOLD) {
-            int newDir = pitchDelta > 0.0f ? 1 : -1;
-            if (pitchDir != 0 && newDir != pitchDir) {
-                pitchReversals++;
-                if (pitchReversals >= 2) {
-                    resetAfterTrigger(yaw, pitch);
-                    return Gesture.NOD;
-                }
+        if (detectNod) {
+            pitchWindowAge++;
+            if (pitchWindowAge > nodWindowTicks) {
+                pitchReversals = 0;
+                pitchDir = 0;
+                anchorPitch = pitch;
+                pitchWindowAge = 0;
             }
-            pitchDir = newDir;
-            anchorPitch = pitch;
-            pitchWindowAge = 0;
+            float pitchDelta = pitch - anchorPitch;
+            if (Math.abs(pitchDelta) >= nodMinDeltaDeg) {
+                int newDir = pitchDelta > 0.0f ? 1 : -1;
+                if (pitchDir != 0 && newDir != pitchDir) {
+                    pitchReversals++;
+                    if (pitchReversals >= 2) {
+                        resetAfterTrigger(yaw, pitch, nodCooldownTicks);
+                        return Gesture.NOD;
+                    }
+                }
+                pitchDir = newDir;
+                anchorPitch = pitch;
+                pitchWindowAge = 0;
+            }
         }
 
-        float yawDelta = Rotation.angleDifference(anchorYaw, yaw);
-        if (Math.abs(yawDelta) >= YAW_THRESHOLD) {
-            int newDir = yawDelta > 0.0f ? 1 : -1;
-            if (yawDir != 0 && newDir != yawDir) {
-                yawReversals++;
-                if (yawReversals >= 2) {
-                    resetAfterTrigger(yaw, pitch);
-                    return Gesture.SHAKE;
-                }
+        if (detectShake) {
+            yawWindowAge++;
+            if (yawWindowAge > shakeWindowTicks) {
+                yawReversals = 0;
+                yawDir = 0;
+                anchorYaw = yaw;
+                yawWindowAge = 0;
             }
-            yawDir = newDir;
-            anchorYaw = yaw;
-            yawWindowAge = 0;
+            float yawDelta = Rotation.angleDifference(anchorYaw, yaw);
+            if (Math.abs(yawDelta) >= shakeMinDeltaDeg) {
+                int newDir = yawDelta > 0.0f ? 1 : -1;
+                if (yawDir != 0 && newDir != yawDir) {
+                    yawReversals++;
+                    if (yawReversals >= 2) {
+                        resetAfterTrigger(yaw, pitch, shakeCooldownTicks);
+                        return Gesture.SHAKE;
+                    }
+                }
+                yawDir = newDir;
+                anchorYaw = yaw;
+                yawWindowAge = 0;
+            }
         }
 
         return Gesture.NONE;
     }
 
-    private void resetAfterTrigger(float yaw, float pitch) {
+    private void resetAfterTrigger(float yaw, float pitch, int cooldownTicks) {
         pitchReversals = 0;
         yawReversals = 0;
         pitchDir = 0;
@@ -103,6 +131,6 @@ public final class OwnerGestureDetector {
         yawWindowAge = 0;
         anchorYaw = yaw;
         anchorPitch = pitch;
-        cooldownRemaining = COOLDOWN_TICKS;
+        cooldownRemaining = Math.max(0, cooldownTicks);
     }
 }

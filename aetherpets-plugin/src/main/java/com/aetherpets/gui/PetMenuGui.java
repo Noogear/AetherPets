@@ -46,6 +46,7 @@ public final class PetMenuGui implements InventoryHolder {
     private final MessageService messages;
     private final int page;
     private final Inventory inventory;
+    private boolean hasNextPage;
 
     public PetMenuGui(AetherPetsRuntime runtime, Player player, int page) {
         this.petIdKey = new NamespacedKey(runtime.plugin(), "gui_pet_id");
@@ -61,6 +62,10 @@ public final class PetMenuGui implements InventoryHolder {
 
     public int page() {
         return page;
+    }
+
+    public boolean hasNextPage() {
+        return hasNextPage;
     }
 
     public NamespacedKey petIdKey() {
@@ -115,7 +120,8 @@ public final class PetMenuGui implements InventoryHolder {
         if (page > 0) {
             inventory.setItem(SLOT_PREV_PAGE, renderButton(guiCfg.previousPage()));
         }
-        if (start + PAGE_SIZE < unlocked.size()) {
+        this.hasNextPage = start + PAGE_SIZE < unlocked.size();
+        if (this.hasNextPage) {
             inventory.setItem(SLOT_NEXT_PAGE, renderButton(guiCfg.nextPage()));
         }
 

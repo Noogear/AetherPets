@@ -95,6 +95,18 @@ public final class VirtualEntity {
         return metadata;
     }
 
+    public double moveEpsilonSq() {
+        return moveEpsilonSq;
+    }
+
+    public int forceTeleportInterval() {
+        return forceTeleportInterval;
+    }
+
+    public boolean hasPendingDirty() {
+        return metadata.hasDirty() || equipmentDirty || attributesDirty || passengersDirty;
+    }
+
     public void setPlayerProfile(@Nullable UserProfile profile) {
         this.playerProfile = profile;
     }
@@ -265,25 +277,44 @@ public final class VirtualEntity {
         float yawDelta = Math.abs(Rotation.angleDifference(lastSentYaw, yaw));
         float pitchDelta = Math.abs(pitch - lastSentPitch);
         boolean rotated = yawDelta >= rotationEpsilon || pitchDelta >= rotationEpsilon;
+        boolean sendHeadLook = !entityType.equals(EntityTypes.INTERACTION) && !entityType.equals(EntityTypes.TEXT_DISPLAY);
 
-        ticksSinceTeleport++;
-
-        if (distSq < moveEpsilonSq && !rotated && ticksSinceTeleport < forceTeleportInterval) {
+        if (distSq < moveEpsilonSq) {
+            if (!rotated) {
+                return;
+            }
+            out.add(new WrapperPlayServerEntityRotation(entityId, yaw, pitch, false));
+            if (sendHeadLook) {
+                out.add(new WrapperPlayServerEntityHeadLook(entityId, yaw));
+            }
+            lastSentYaw = yaw;
+            lastSentPitch = pitch;
             return;
         }
 
+        // Quantized tracking accumulates exact client delta, so periodic teleports during gentle hover bobbing are unnecessary.
         boolean canRelative = Math.abs(dx) < RELATIVE_MOVE_LIMIT
             && Math.abs(dy) < RELATIVE_MOVE_LIMIT
-            && Math.abs(dz) < RELATIVE_MOVE_LIMIT
-            && ticksSinceTeleport < forceTeleportInterval;
+            && Math.abs(dz) < RELATIVE_MOVE_LIMIT;
 
         if (canRelative) {
             double qdx = Math.round(dx * 4096.0) / 4096.0;
             double qdy = Math.round(dy * 4096.0) / 4096.0;
             double qdz = Math.round(dz * 4096.0) / 4096.0;
-            out.add(new WrapperPlayServerEntityRelativeMoveAndRotation(
-                entityId, qdx, qdy, qdz, yaw, pitch, false
-            ));
+            if (rotated) {
+                out.add(new WrapperPlayServerEntityRelativeMoveAndRotation(
+                    entityId, qdx, qdy, qdz, yaw, pitch, false
+                ));
+                if (sendHeadLook) {
+                    out.add(new WrapperPlayServerEntityHeadLook(entityId, yaw));
+                }
+                lastSentYaw = yaw;
+                lastSentPitch = pitch;
+            } else {
+                out.add(new WrapperPlayServerEntityRelativeMove(
+                    entityId, qdx, qdy, qdz, false
+                ));
+            }
             lastSentX += qdx;
             lastSentY += qdy;
             lastSentZ += qdz;
@@ -295,18 +326,16 @@ public final class VirtualEntity {
                 pitch,
                 false
             ));
+            if (sendHeadLook) {
+                out.add(new WrapperPlayServerEntityHeadLook(entityId, yaw));
+            }
             lastSentX = targetX;
             lastSentY = targetY;
             lastSentZ = targetZ;
+            lastSentYaw = yaw;
+            lastSentPitch = pitch;
             ticksSinceTeleport = 0;
         }
-
-        if (rotated || !canRelative) {
-            out.add(new WrapperPlayServerEntityHeadLook(entityId, yaw));
-        }
-
-        lastSentYaw = yaw;
-        lastSentPitch = pitch;
     }
 
     public void appendDirtyPackets(List<PacketWrapper<?>> out) {

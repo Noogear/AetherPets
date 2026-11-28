@@ -3,6 +3,8 @@ package com.aetherpets.api.pet;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.Collections;
+import java.util.LinkedHashMap;
+import java.util.Locale;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
@@ -122,5 +124,58 @@ public final class UserPetData {
                 }
             });
         }
+    }
+
+    public static String scopedEquipmentKey(String petId, String slotKey) {
+        String normalizedPet = (petId == null || petId.isBlank())
+            ? "default"
+            : petId.toLowerCase(Locale.ROOT);
+        return normalizedPet + ":" + slotKey;
+    }
+
+    public Map<String, String> customEquipmentForPet(@Nullable String petId) {
+        if (petId == null || petId.isBlank() || customEquipment.isEmpty()) {
+            return Map.of();
+        }
+        String prefix = petId.toLowerCase(Locale.ROOT) + ":";
+        Map<String, String> result = new LinkedHashMap<>();
+        for (Map.Entry<String, String> entry : customEquipment.entrySet()) {
+            String key = entry.getKey();
+            if (key.startsWith(prefix)) {
+                result.put(key.substring(prefix.length()), entry.getValue());
+            }
+        }
+        return Collections.unmodifiableMap(result);
+    }
+
+    public @Nullable String customEquipmentForPet(@Nullable String petId, @Nullable String slotKey) {
+        if (petId == null || petId.isBlank() || slotKey == null || slotKey.isBlank()) {
+            return null;
+        }
+        return customEquipment.get(scopedEquipmentKey(petId, slotKey));
+    }
+
+    public void setCustomEquipmentForPet(@Nullable String petId, @Nullable String slotKey, @Nullable String base64Bytes) {
+        if (petId == null || petId.isBlank() || slotKey == null || slotKey.isBlank()) {
+            return;
+        }
+        setCustomEquipment(scopedEquipmentKey(petId, slotKey), base64Bytes);
+    }
+
+    public Map<String, String> clearCustomEquipmentForPet(@Nullable String petId) {
+        if (petId == null || petId.isBlank() || customEquipment.isEmpty()) {
+            return Map.of();
+        }
+        String prefix = petId.toLowerCase(Locale.ROOT) + ":";
+        Map<String, String> removed = new LinkedHashMap<>();
+        var it = customEquipment.entrySet().iterator();
+        while (it.hasNext()) {
+            Map.Entry<String, String> entry = it.next();
+            if (entry.getKey().startsWith(prefix)) {
+                removed.put(entry.getKey().substring(prefix.length()), entry.getValue());
+                it.remove();
+            }
+        }
+        return removed;
     }
 }

@@ -6,6 +6,7 @@ import com.github.retrooper.packetevents.protocol.entity.data.EntityData;
 import com.github.retrooper.packetevents.protocol.entity.data.EntityDataType;
 import com.github.retrooper.packetevents.protocol.entity.data.EntityDataTypes;
 import com.github.retrooper.packetevents.protocol.entity.pose.EntityPose;
+import com.github.retrooper.packetevents.protocol.entity.sniffer.SnifferState;
 import com.github.retrooper.packetevents.util.Quaternion4f;
 import com.github.retrooper.packetevents.util.Vector3f;
 import it.unimi.dsi.fastutil.ints.Int2ObjectMap;
@@ -27,6 +28,7 @@ public final class MetadataContainer implements MetadataWriter {
     private final MetadataSchemaRegistry schema;
     private final Int2ObjectOpenHashMap<EntityData<?>> baseEntries = new Int2ObjectOpenHashMap<>();
     private final Int2ObjectOpenHashMap<EntityData<?>> overlayEntries = new Int2ObjectOpenHashMap<>();
+    private final Int2ObjectOpenHashMap<EntityData<?>> pendingResetEntries = new Int2ObjectOpenHashMap<>();
     private final BitSet dirtyIndices = new BitSet(32);
     private boolean overlayMode = false;
 
@@ -46,6 +48,10 @@ public final class MetadataContainer implements MetadataWriter {
         overlayMode = false;
     }
 
+    public synchronized boolean hasOverlayAt(int index) {
+        return overlayEntries.containsKey(index);
+    }
+
     /**
      * Clears all temporary action metadata overlays and marks affected indices dirty so viewers revert cleanly.
      */
@@ -55,7 +61,14 @@ public final class MetadataContainer implements MetadataWriter {
             return;
         }
         for (Int2ObjectMap.Entry<EntityData<?>> entry : overlayEntries.int2ObjectEntrySet()) {
-            dirtyIndices.set(entry.getIntKey());
+            int idx = entry.getIntKey();
+            dirtyIndices.set(idx);
+            if (!baseEntries.containsKey(idx)) {
+                EntityData<?> reset = buildDefaultResetEntry(idx, entry.getValue().getType());
+                if (reset != null) {
+                    pendingResetEntries.put(idx, reset);
+                }
+            }
         }
         overlayEntries.clear();
         overlayMode = false;
@@ -63,6 +76,7 @@ public final class MetadataContainer implements MetadataWriter {
 
     public synchronized <T> void set(int index, EntityDataType<T> type, T value) {
         EntityData<T> entry = new EntityData<>(index, type, value);
+        pendingResetEntries.remove(index);
         if (overlayMode) {
             EntityData<?> previous = effective(index);
             if (!valuesEqual(previous, entry)) {
@@ -101,11 +115,51 @@ public final class MetadataContainer implements MetadataWriter {
         for (int idx = dirtyIndices.nextSetBit(0); idx >= 0; idx = dirtyIndices.nextSetBit(idx + 1)) {
             EntityData<?> data = effective(idx);
             if (data != null) {
+                pendingResetEntries.remove(idx);
                 result.add(data);
+            } else {
+                EntityData<?> reset = pendingResetEntries.remove(idx);
+                if (reset != null) {
+                    result.add(reset);
+                }
             }
         }
         dirtyIndices.clear();
         return result;
+    }
+
+    private static @Nullable EntityData<?> buildDefaultResetEntry(int index, EntityDataType<?> type) {
+        if (type == EntityDataTypes.BOOLEAN) {
+            return new EntityData<>(index, EntityDataTypes.BOOLEAN, Boolean.FALSE);
+        }
+        if (type == EntityDataTypes.BYTE) {
+            return new EntityData<>(index, EntityDataTypes.BYTE, (byte) 0);
+        }
+        if (type == EntityDataTypes.INT) {
+            return new EntityData<>(index, EntityDataTypes.INT, 0);
+        }
+        if (type == EntityDataTypes.FLOAT) {
+            return new EntityData<>(index, EntityDataTypes.FLOAT, 0.0f);
+        }
+        if (type == EntityDataTypes.ENTITY_POSE) {
+            return new EntityData<>(index, EntityDataTypes.ENTITY_POSE, EntityPose.STANDING);
+        }
+        if (type == EntityDataTypes.ARMADILLO_STATE) {
+            return new EntityData<>(index, EntityDataTypes.ARMADILLO_STATE, ArmadilloState.IDLE);
+        }
+        if (type == EntityDataTypes.SNIFFER_STATE) {
+            return new EntityData<>(index, EntityDataTypes.SNIFFER_STATE, SnifferState.IDLING);
+        }
+        if (type == EntityDataTypes.QUATERNION) {
+            return new EntityData<>(index, EntityDataTypes.QUATERNION, new Quaternion4f(0.0f, 0.0f, 0.0f, 1.0f));
+        }
+        if (type == EntityDataTypes.ROTATION) {
+            return new EntityData<>(index, EntityDataTypes.ROTATION, new Vector3f(0.0f, 0.0f, 0.0f));
+        }
+        if (type == EntityDataTypes.VECTOR3F) {
+            return new EntityData<>(index, EntityDataTypes.VECTOR3F, new Vector3f(0.0f, 0.0f, 0.0f));
+        }
+        return null;
     }
 
     public synchronized List<EntityData<?>> snapshotAll() {
@@ -174,6 +228,11 @@ public final class MetadataContainer implements MetadataWriter {
     @Override
     public void setBaby(boolean baby) {
         set(MetadataSchemaRegistry.AGEABLE_IS_BABY, EntityDataTypes.BOOLEAN, baby);
+    }
+
+    @Override
+    public void setElytraFlying(boolean flying) {
+        setBit(MetadataSchemaRegistry.ENTITY_FLAGS, MetadataSchemaRegistry.FLAG_ELYTRA, flying);
     }
 
     @Override

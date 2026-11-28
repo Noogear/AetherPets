@@ -1,7 +1,11 @@
 package com.aetherpets.pet;
 
 import com.aetherpets.action.ActionContextImpl;
+import com.aetherpets.action.ActionRegistryImpl;
+import com.aetherpets.action.ActionRenderSmoother;
 import com.aetherpets.action.ActionStateMachineImpl;
+import com.aetherpets.action.script.ActionTriggerConfig;
+import com.aetherpets.action.script.CompiledActionPool;
 import com.aetherpets.api.action.ActionStateMachine;
 import com.aetherpets.api.action.PetAction;
 import com.aetherpets.api.appearance.ItemSpec;
@@ -71,7 +75,9 @@ public final class ActivePetImpl implements ActivePet {
     private final ActionStateMachineImpl actionMachine;
     private final OwnerReactionController reactionController;
     private final OwnerStateBuffer stateBuffer = new OwnerStateBuffer();
+    private final ActionRenderSmoother renderSmoother = new ActionRenderSmoother();
     private final double[] renderScratch = new double[3];
+    private final double[] actionOffsetScratch = new double[3];
 
     private final AtomicBoolean spawned = new AtomicBoolean(false);
     private volatile World world;
@@ -99,8 +105,12 @@ public final class ActivePetImpl implements ActivePet {
     private double lastViewerCheckX;
     private double lastViewerCheckY;
     private double lastViewerCheckZ;
+    private float lastSentArmorStandHeadPitch = Float.NaN;
     private int lastIdleAttemptTick;
     private final int phaseSeed;
+    private CompiledActionPool.BoundPool boundIdlePool = CompiledActionPool.BoundPool.EMPTY;
+    private long boundIdleTriggerRev = -1L;
+    private long boundIdleRegistryRev = -1L;
 
     public ActivePetImpl(
         AetherPetsRuntime runtime,
@@ -121,9 +131,15 @@ public final class ActivePetImpl implements ActivePet {
         this.world = owner.getWorld();
         this.worldId = this.world.getUID();
         Location loc = owner.getLocation();
-        double startX = loc.getX() + 1.0;
-        double startY = loc.getY() + owner.getEyeHeight() + 0.3;
-        double startZ = loc.getZ() + 1.0;
+        double petEyeHeight = appearance.eyeHeight() * appearance.scale();
+        double startY = Math.max(
+            loc.getY() + 0.1,
+            loc.getY() + owner.getEyeHeight() + definition.heightOffset() + 0.15 - petEyeHeight
+        );
+        Vec3 initialSafe = findInitialSpawnPoint(this.world, loc.getX(), startY, loc.getZ(), loc.getYaw());
+        double startX = initialSafe.x();
+        startY = initialSafe.y();
+        double startZ = initialSafe.z();
         this.renderX = startX;
         this.renderY = startY;
         this.renderZ = startZ;
@@ -140,6 +156,9 @@ public final class ActivePetImpl implements ActivePet {
         this.navigator = new FloatingNavigatorImpl(
             new Vec3(startX, startY, startZ),
             new ShoulderOffsetFormation(moveCfg.shoulderOffset()),
+            moveCfg.followMode(),
+            moveCfg.comfortRadius(),
+            moveCfg.stopRadius(),
             moveCfg.springStiffness(),
             moveCfg.springDamping(),
             moveCfg.maxSpeed(),
@@ -194,10 +213,14 @@ public final class ActivePetImpl implements ActivePet {
             primary.setEquipment(entry.getKey(), ItemSpecConverter.toPacketEvents(entry.getValue(), owner));
         }
 
-        if (userData == null || userData.customEquipment().isEmpty()) {
+        if (userData == null) {
             return;
         }
-        for (Map.Entry<String, String> entry : userData.customEquipment().entrySet()) {
+        Map<String, String> scoped = userData.customEquipmentForPet(definition.id());
+        if (scoped.isEmpty()) {
+            return;
+        }
+        for (Map.Entry<String, String> entry : scoped.entrySet()) {
             ItemStack item = DefaultInteractionHandlers.deserializeItem(entry.getValue());
             if (item == null || EntityCapabilities.isAir(item.getType())) {
                 continue;
@@ -218,6 +241,26 @@ public final class ActivePetImpl implements ActivePet {
             } catch (IllegalArgumentException ignored) {
             }
         }
+    }
+
+    private static Vec3 findInitialSpawnPoint(World world, double ownerX, double targetY, double ownerZ, float yaw) {
+        double yawRad = Math.toRadians(yaw);
+        double cos = com.aetherpets.util.FastTrig.cos(yawRad);
+        double sin = com.aetherpets.util.FastTrig.sin(yawRad);
+        int by = (int) Math.floor(targetY);
+
+        double rightX = ownerX - cos * 1.4;
+        double rightZ = ownerZ - sin * 1.4;
+        if (world.getBlockAt((int) Math.floor(rightX), by, (int) Math.floor(rightZ)).isPassable()) {
+            return new Vec3(rightX, targetY, rightZ);
+        }
+
+        double leftX = ownerX + cos * 1.4;
+        double leftZ = ownerZ + sin * 1.4;
+        if (world.getBlockAt((int) Math.floor(leftX), by, (int) Math.floor(leftZ)).isPassable()) {
+            return new Vec3(leftX, targetY, leftZ);
+        }
+        return new Vec3(ownerX, targetY, ownerZ);
     }
 
     public void start(Player owner, Runnable onRetired) {
@@ -424,58 +467,107 @@ public final class ActivePetImpl implements ActivePet {
             entityGroup.destroyAll();
         }
 
-        // Universal owner pose, impulse, and gesture reactions
-        reactionController.tick(state, pulses, cfg.reactions());
+        ActionTriggerConfig triggers = cfg.triggers();
 
+        // Universal owner pose, impulse, and gesture reactions
+        reactionController.tick(state, pulses, triggers);
+
+        ActionTriggerConfig.IdleSettings idleCfg = triggers.idle();
         boolean hasActiveAction = actionMachine.hasAnyActiveAction();
         if (!hasActiveAction
+            && idleCfg.enabled()
             && navigator.isOwnerStationary()
-            && navigator.getOwnerStationaryTicks() >= genCfg.idleActionDelayTicks()
-            && !definition.idleActions().isEmpty()
-            && (tickCounter - lastIdleAttemptTick) >= 120) {
+            && navigator.getOwnerStationaryTicks() >= idleCfg.delayTicks()
+            && (tickCounter - lastIdleAttemptTick) >= idleCfg.attemptIntervalTicks()) {
             lastIdleAttemptTick = (int) tickCounter;
-            List<String> pool = definition.idleActions();
-            String picked = pool.get(ThreadLocalRandom.current().nextInt(pool.size()));
-            runtime.actionRegistry().createForEntity(picked, appearance.entityType())
-                .ifPresent(actionMachine::play);
-            hasActiveAction = actionMachine.hasAnyActiveAction();
+            if (idleCfg.chance() >= 1.0 || ThreadLocalRandom.current().nextDouble() < idleCfg.chance()) {
+                ActionRegistryImpl actionReg = runtime.actionRegistryImpl();
+                if (triggers.revision() != boundIdleTriggerRev || actionReg.revision() != boundIdleRegistryRev) {
+                    CompiledActionPool sourcePool = !definition.idleActions().isEmpty()
+                        ? CompiledActionPool.parse(definition.idleActions())
+                        : idleCfg.defaultPool();
+                    boundIdlePool = sourcePool.bind(actionReg, appearance.entityType());
+                    boundIdleTriggerRev = triggers.revision();
+                    boundIdleRegistryRev = actionReg.revision();
+                }
+                PetAction idleAction = boundIdlePool.createRandom();
+                if (idleAction != null) {
+                    actionMachine.play(idleAction);
+                }
+                hasActiveAction = actionMachine.hasAnyActiveAction();
+            }
         }
 
         actionMachine.tick();
 
+        float baseYaw = navigator.locomotion().yaw();
+        actionContext.resolveWorldOffset(baseYaw, actionOffsetScratch);
+        boolean hardTeleport = worldChanged || navigator.lastTeleported();
+        if (hardTeleport) {
+            renderSmoother.reset();
+        }
+        renderSmoother.update(
+            actionMachine.currentActionDirect(),
+            actionOffsetScratch[0],
+            actionOffsetScratch[1],
+            actionOffsetScratch[2],
+            actionContext.frameYawOffset(),
+            actionContext.framePitchOffset()
+        );
+
         navigator.locomotion().computeRenderPosition(
             tickCounter,
             phaseSeed,
-            actionContext.frameOffsetX(),
-            actionContext.frameOffsetY(),
-            actionContext.frameOffsetZ(),
+            renderSmoother.x(),
+            renderSmoother.y(),
+            renderSmoother.z(),
+            actionMachine.isSuppressingBobbing(),
             renderScratch
         );
         double nextX = renderScratch[0];
         double nextY = renderScratch[1];
         double nextZ = renderScratch[2];
-        float finalYaw = Rotation.normalizeAngle(navigator.locomotion().yaw() + actionContext.frameYawOffset());
-        float finalPitch = Math.max(-60.0f, Math.min(60.0f, navigator.locomotion().pitch() + actionContext.framePitchOffset()));
+        float finalYaw = Rotation.normalizeAngle(baseYaw + renderSmoother.yaw());
+        float finalPitch = Math.max(-60.0f, Math.min(60.0f, navigator.locomotion().pitch() + renderSmoother.pitch()));
+        float packetYaw = appearance.entityType().equals(EntityTypes.ENDER_DRAGON)
+            ? Rotation.normalizeAngle(finalYaw + 180.0f)
+            : finalYaw;
+
+        if (appearance.supportsArmorStandRig() && !actionContext.isHeadLimbOverridden()) {
+            if (Float.isNaN(lastSentArmorStandHeadPitch) || Math.abs(finalPitch - lastSentArmorStandHeadPitch) >= 1.5f) {
+                entityGroup.primary().metadata().setArmorStandHeadRotation(finalPitch, 0.0f, 0.0f);
+                lastSentArmorStandHeadPitch = finalPitch;
+            }
+        } else {
+            lastSentArmorStandHeadPitch = Float.NaN;
+        }
+
         this.renderX = nextX;
         this.renderY = nextY;
         this.renderZ = nextZ;
         this.renderYaw = finalYaw;
         this.renderPitch = finalPitch;
 
-        if (worldChanged || navigator.lastTeleported()) {
-            entityGroup.teleportAll(nextX, nextY, nextZ, finalYaw, finalPitch);
+        if (hardTeleport) {
+            entityGroup.teleportAll(nextX, nextY, nextZ, packetYaw, finalPitch);
             refreshViewersAsync(true);
         } else if (tickCounter % perfCfg.viewerRefreshIntervalTicks() == 0) {
             refreshViewersAsync(false);
         }
 
+        boolean activeAfterTick = actionMachine.hasAnyActiveAction();
+        boolean hasDirty = entityGroup.hasPendingDirty();
         boolean isIdleStationary = navigator.isOwnerStationary()
             && !hasActiveAction
+            && !activeAfterTick
+            && !renderSmoother.isRecovering()
+            && !hasDirty
             && navigator.locomotion().velocityLengthSquared() < 1.0e-4;
 
-        if (!isIdleStationary || (tickCounter % perfCfg.lodIdleIntervalTicks() == 0)) {
-            entityGroup.syncPositionAndDirty(nextX, nextY, nextZ, finalYaw, finalPitch);
+        if (hasDirty || !isIdleStationary || (tickCounter % perfCfg.lodIdleIntervalTicks() == 0)) {
+            entityGroup.syncPositionAndDirty(nextX, nextY, nextZ, packetYaw, finalPitch);
         }
+        actionContext.flushEffects(nextX, nextY, nextZ, finalYaw);
     }
 
     private void refreshViewersAsync(boolean force) {
@@ -685,11 +777,13 @@ public final class ActivePetImpl implements ActivePet {
 
     private void applyNametagConfig(@Nullable String nickname, boolean visible) {
         MainConfig.NametagSettings style = runtime.pluginConfig().nametag();
-        if (!visible || nickname == null || nickname.isBlank()) {
+        if (!visible) {
             entityGroup.configureNametag(null, 0.0f, 1.0f, style);
             return;
         }
-        Component component = runtime.messageService().deserialize(style.format(), MessageService.unparsed("nickname", nickname));
+        Component component = (nickname != null && !nickname.isBlank())
+            ? runtime.messageService().deserialize(style.format(), MessageService.unparsed("nickname", nickname))
+            : runtime.messageService().deserialize(definition.displayName());
         float yOffset = (appearance instanceof ArmorStandAppearance as && as.isMarker())
             ? style.markerYOffset()
             : style.yOffset();
@@ -734,6 +828,7 @@ public final class ActivePetImpl implements ActivePet {
             this.renderX = position.x();
             this.renderY = position.y();
             this.renderZ = position.z();
+            renderSmoother.reset();
             navigator.locomotion().snapTo(position.x(), position.y(), position.z(), renderYaw, renderPitch);
             entityGroup.teleportAll(position.x(), position.y(), position.z(), renderYaw, renderPitch);
         });

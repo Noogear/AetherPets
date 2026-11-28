@@ -161,3 +161,87 @@ pets:
       idle:
         - idle_look_around
         - idle_curious_look
+
+  baby_fox:
+    display-name: '<gold>幼崽小狐狸</gold>'
+    permission: 'aetherpets.pet.baby_fox'
+    appearance:
+      entity: fox
+      baby: true
+      scale: 1.05
+      visible: true
+    menu-item:
+      material: SWEET_BERRIES
+      name: '<gold>幼崽小狐狸</gold>'
+    actions:
+      idle:
+        - idle_look_around
+        - idle_nap
+        - idle_curious_look
+
+  baby_panda:
+    display-name: '<white>幼崽大熊猫</white>'
+    permission: 'aetherpets.pet.baby_panda'
+    appearance:
+      entity: panda
+      baby: true
+      scale: 0.9
+      visible: true
+    menu-item:
+      material: BAMBOO
+      name: '<white>幼崽大熊猫</white>'
+    actions:
+      idle:
+        - idle_look_around
+        - idle_nap
+        - idle_curious_look
+
+  baby_wolf:
+    display-name: '<white>奶凶小狼崽</white>'
+    permission: 'aetherpets.pet.baby_wolf'
+    appearance:
+      entity: wolf
+      baby: true
+      scale: 1.0
+      visible: true
+    menu-item:
+      material: BONE
+      name: '<white>奶凶小狼崽</white>'
+    actions:
+      idle:
+        - idle_look_around
+        - sit
+        - idle_curious_look
+
+  baby_piglin:
+    display-name: '<gold>迷你小猪灵</gold>'
+    permission: 'aetherpets.pet.baby_piglin'
+    appearance:
+      entity: piglin
+      baby: true
+      scale: 0.95
+      visible: true
+    menu-item:
+      material: GOLD_INGOT
+      name: '<gold>迷你小猪灵</gold>'
+    actions:
+      idle:
+        - idle_look_around
+        - idle_curious_look
+
+  baby_happy_ghast:
+    display-name: '<white>小快乐恶魂</white>'
+    permission: 'aetherpets.pet.baby_happy_ghast'
+    appearance:
+      entity: happy_ghast
+      baby: true
+      scale: 0.75
+      visible: true
+    menu-item:
+      material: SNOWBALL
+      name: '<white>小快乐恶魂</white>'
+    actions:
+      idle:
+        - idle_orbit
+        - idle_figure_eight
+        - idle_look_around

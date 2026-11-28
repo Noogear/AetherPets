@@ -13,7 +13,11 @@ import com.aether.config.interpolate.InterpolationMode;
 import com.aether.config.node.SourceSpan;
 import com.aether.config.paper.PaperDiagnostics;
 import com.aether.config.yaml.YamlFormat;
+import com.aetherpets.action.script.ActionCatalogLoader;
+import com.aetherpets.action.script.ActionTriggerConfig;
 import com.aetherpets.api.pet.PetDefinition;
+import com.aetherpets.packet.MetadataSchemaRegistry;
+import com.github.retrooper.packetevents.manager.server.ServerVersion;
 import org.bukkit.plugin.Plugin;
 import org.jetbrains.annotations.Nullable;
 
@@ -23,8 +27,8 @@ import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.Consumer;
 
 /**
- * Coordinates AetherPets configuration lifecycle ({@code config.yml} and {@code pets/*.yml})
- * via {@code aether-config}'s {@link ConfigManager}, {@link ConfigHandle}, and {@link DirectoryConfig}.
+ * Coordinates AetherPets configuration lifecycle ({@code config.yml}, {@code pets/*.yml},
+ * and {@code actions/*.yml}) via {@code aether-config}'s {@link ConfigManager}.
  */
 public final class PluginConfig {
 
@@ -42,6 +46,9 @@ public final class PluginConfig {
     }
 
     private final ConfigManager configManager;
+    private final Path dataDirectory;
+    private final ResourceProvider resourceProvider;
+    private final MetadataSchemaRegistry schemaRegistry;
     private final ConfigHandle<MainConfig> mainHandle;
     private final DirectoryConfig<PetDefinition> petsDirectory;
     private final Consumer<ConfigDiagnostics> diagnosticConsumer;
@@ -50,12 +57,18 @@ public final class PluginConfig {
 
     private volatile ConfigDiagnostics lastDiagnostics;
     private volatile Map<String, PetDefinition> definitionsById = Map.of();
+    private volatile ActionCatalogLoader.LoadedCatalog actionCatalog;
 
     public PluginConfig(ConfigManager configManager, Plugin plugin) {
+        this(configManager, plugin, new MetadataSchemaRegistry(ServerVersion.V_1_21_4));
+    }
+
+    public PluginConfig(ConfigManager configManager, Plugin plugin, MetadataSchemaRegistry schemaRegistry) {
         this(
             configManager,
             plugin.getDataFolder().toPath(),
             PaperDiagnostics.resourceProvider(plugin),
+            schemaRegistry,
             diag -> PaperDiagnostics.flush(diag, plugin.getComponentLogger()),
             plugin.getComponentLogger()::info
         );
@@ -68,9 +81,28 @@ public final class PluginConfig {
         Consumer<ConfigDiagnostics> diagnosticConsumer,
         Consumer<String> infoSink
     ) {
+        this(
+            configManager,
+            dataDirectory,
+            resourceProvider,
+            new MetadataSchemaRegistry(ServerVersion.V_1_21_4),
+            diagnosticConsumer,
+            infoSink
+        );
+    }
+
+    public PluginConfig(
+        ConfigManager configManager,
+        Path dataDirectory,
+        ResourceProvider resourceProvider,
+        MetadataSchemaRegistry schemaRegistry,
+        Consumer<ConfigDiagnostics> diagnosticConsumer,
+        Consumer<String> infoSink
+    ) {
         this.configManager = Objects.requireNonNull(configManager, "configManager");
-        Objects.requireNonNull(dataDirectory, "dataDirectory");
-        Objects.requireNonNull(resourceProvider, "resourceProvider");
+        this.dataDirectory = Objects.requireNonNull(dataDirectory, "dataDirectory");
+        this.resourceProvider = Objects.requireNonNull(resourceProvider, "resourceProvider");
+        this.schemaRegistry = Objects.requireNonNull(schemaRegistry, "schemaRegistry");
         this.diagnosticConsumer = Objects.requireNonNull(diagnosticConsumer, "diagnosticConsumer");
         this.infoSink = Objects.requireNonNull(infoSink, "infoSink");
 
@@ -89,14 +121,23 @@ public final class PluginConfig {
             .defaults(resourceProvider, DirectoryConfig.DefaultSeedPolicy.ONLY_WHEN_EMPTY, DEFAULT_PET_RESOURCES)
             .load();
 
+        ActionCatalogLoader.LoadedCatalog loadedActions = ActionCatalogLoader.loadFromDirectory(
+            configManager,
+            dataDirectory,
+            resourceProvider,
+            schemaRegistry
+        );
+        this.actionCatalog = loadedActions;
+
         ConfigDiagnostics startup = new ConfigDiagnostics();
         startup.addAll(mainHandle.lastDiagnostics());
         startup.addAll(petsDirectory.diagnostics());
+        startup.addAll(loadedActions.diagnostics());
 
         this.definitionsById = buildPetIndex(petsDirectory.all(), startup);
         this.lastDiagnostics = startup;
         diagnosticConsumer.accept(startup);
-        infoSink.accept("通过 aether-config 成功加载了 " + definitionsById.size() + " 个宠物模板。");
+        infoSink.accept("通过 aether-config 成功加载了 " + definitionsById.size() + " 个宠物模板，以及 " + loadedActions.blueprints().size() + " 个动作脚本。");
     }
 
     public static ConfigManager createConfigManager() {
@@ -112,15 +153,23 @@ public final class PluginConfig {
     public ReloadReport reload() {
         ReloadResult<MainConfig> mainRes = mainHandle.reload();
         ReloadResult<Map<String, PetDefinition>> petsRes = petsDirectory.reload();
+        ActionCatalogLoader.LoadedCatalog nextCatalog = ActionCatalogLoader.loadFromDirectory(
+            configManager,
+            dataDirectory,
+            resourceProvider,
+            schemaRegistry
+        );
+        this.actionCatalog = nextCatalog;
 
         ConfigDiagnostics combined = new ConfigDiagnostics();
         combined.addAll(mainRes.diagnostics());
         combined.addAll(petsRes.diagnostics());
+        combined.addAll(nextCatalog.diagnostics());
 
         if (petsRes.changed() || mainRes.changed()) {
             this.definitionsById = buildPetIndex(petsRes.value(), combined);
-            catalogRevision.incrementAndGet();
         }
+        catalogRevision.incrementAndGet();
 
         this.lastDiagnostics = combined;
         diagnosticConsumer.accept(combined);
@@ -129,9 +178,10 @@ public final class PluginConfig {
         if (petsRes.changed()) {
             infoSink.accept("通过 aether-config 重新加载了 " + count + " 个宠物模板。");
         }
+        infoSink.accept("通过 aether-config 重新编译了 " + nextCatalog.blueprints().size() + " 个动作脚本。");
         return new ReloadReport(
-            mainRes.success() && petsRes.success(),
-            mainRes.changed() || petsRes.changed(),
+            mainRes.success() && petsRes.success() && !nextCatalog.diagnostics().hasErrors(),
+            true,
             combined,
             count
         );
@@ -192,8 +242,13 @@ public final class PluginConfig {
         return mainHandle.get().interaction();
     }
 
-    public MainConfig.ReactionSettings reactions() {
-        return mainHandle.get().reactions();
+    public ActionCatalogLoader.LoadedCatalog actionCatalog() {
+        return actionCatalog;
+    }
+
+    public ActionTriggerConfig triggers() {
+        ActionCatalogLoader.LoadedCatalog catalog = actionCatalog;
+        return catalog != null ? catalog.triggers() : ActionTriggerConfig.DEFAULT;
     }
 
     public MainConfig.PermissionSettings permissions() {

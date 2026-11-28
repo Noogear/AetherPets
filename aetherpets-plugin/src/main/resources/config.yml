@@ -2,6 +2,7 @@
 #                 AetherPets 主配置文件                    #
 #     适配 Paper & Folia 1.21.4+ 高性能纯发包浮空宠物插件    #
 #   本地化消息请查看 messages.yml，宠物模板请查看 pets/ 目录  #
+#   动作脚本与触发规则请查看 actions/triggers.yml 及 actions/  #
 ############################################################
 
 database:
@@ -26,8 +27,6 @@ settings:
   default-scale: 0.65
   # 宠物模板未单独指定高度偏移时的默认 Y 轴额外偏移
   default-height-offset: 0.0
-  # 主人原地静止多久后自动触发待机动作（单位：tick，默认 100 ticks = 5 秒）
-  idle-action-delay-ticks: 100
   # 宠物自定义昵称最大字符长度（防止超长文本）
   max-nickname-length: 32
   # 禁止宠物出现的世界名称列表（忽略大小写）
@@ -35,7 +34,13 @@ settings:
     - blacklisted_world
 
 movement:
-  # 默认肩部跟随偏移（x=右肩横向，y=相对眼高垂直偏移，z=前后偏移，负数为身后）
+  # 跟随模式:
+  # - COMFORT_HOVER: 舒适半径悬停（推荐，主角旋转视角时宠物静止悬停并面向主人）
+  # - SHOULDER_FOLLOW: 肩侧伴飞（仅在主角移动时更新朝向，静止转视角不会甩飞宠物）
+  follow-mode: COMFORT_HOVER
+  comfort-radius: 2.2
+  stop-radius: 1.5
+  # SHOULDER_FOLLOW 模式下的默认肩部偏移（x=右肩横向，y=相对眼高垂直偏移，z=前后偏移，负数为身后）
   shoulder-offset:
     x: 0.9
     y: 0.35
@@ -58,8 +63,8 @@ performance:
   view-distance: 36.0
   # 视野差分检测周期（单位：tick；结合空间网格拓扑版本号缓存，静止时几乎零开销）
   viewer-refresh-interval-ticks: 10
-  # 主人静止且无动作时的降频同步间隔（单位：tick，设为 2 可大幅降低静止发包量）
-  lod-idle-interval-ticks: 2
+  # 主人静止且无动作时的降频同步间隔（单位：tick；1 保持 20Hz 起伏丝滑，不移动时发包器自动降为零发包）
+  lod-idle-interval-ticks: 1
   # 位移与转向静默阈值（低于该阈值不发包）
   move-epsilon: 0.002
   rotation-epsilon: 1.0
@@ -80,27 +85,14 @@ interaction:
   default-hitbox-height: 0.9
   # 同玩家同实体交互包防抖窗口（毫秒，自动合并单次右键产生的多条交互包）
   debounce-ms: 150
-  # 主人右键抚摸宠物开关与冷却时间（毫秒）
-  petting-enabled: true
-  petting-cooldown-ms: 1200
   # 是否允许主人潜行右键宠物快捷打开菜单
   sneak-right-click-menu: true
   # 是否允许主人手持可穿戴装备/物品右键宠物为其换装（手持剪刀右键可卸下全部穿戴）
   equip-enabled: true
   # 右键穿戴模式: COSMETIC（纯外观投影，不消耗背包物品）/ PHYSICAL（真实消耗与返还物品）
   equip-mode: COSMETIC
-
-reactions:
-  # 是否启用主人动作感知反应（潜行、睡觉、进食、受伤、滑翔、点头/摇头等）
-  enabled: true
-  # 持续姿态触发防抖延迟（单位：tick，默认 6 ticks）
-  sustained-hold-ticks: 6
-  # 脉冲反应动作冷却（单位：tick，默认 30 ticks = 1.5 秒）
-  cooldown-ticks: 30
-  # 是否启用快速点头 / 摇头微动作识别彩蛋
-  gestures-enabled: true
-  # 主人挥臂/攻击时宠物是否同步摆出响应动作
-  combat-mirror-enabled: true
+  # 是否要求潜行（Shift+右键）携带物品时才为宠物换装（避免普通手持物品右键抚摸时误换装）
+  equip-require-sneak: true
 
 permissions:
   # 是否优先接入 LuckPerms CachedPermissionData 进行 O(1) 内存权限查询（未安装时自动回退 Bukkit）

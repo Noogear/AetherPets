@@ -86,11 +86,11 @@ public final class AetherPetsRuntime implements AetherPetsAPI.Provider {
         );
         PaperDiagnostics.flush(messageService.lastDiagnostics(), logger);
 
-        this.pluginConfig = new PluginConfig(configManager, plugin);
+        this.schemaRegistry = new MetadataSchemaRegistry();
+        this.pluginConfig = new PluginConfig(configManager, plugin, schemaRegistry);
         this.scheduler = new SchedulerAdapter(plugin);
         this.ioExecutor = new BackgroundIoExecutor();
         this.idAllocator = new EntityIdAllocator();
-        this.schemaRegistry = new MetadataSchemaRegistry();
         this.packetDispatcher = new PacketDispatcher();
         this.eventLoops = new PetEventLoopGroup(
             pluginConfig.performance().workerThreads(),
@@ -103,7 +103,10 @@ public final class AetherPetsRuntime implements AetherPetsAPI.Provider {
 
         this.appearanceRegistry = new AppearanceRegistryImpl(eyeHeightRegistry);
         this.actionRegistry = new ActionRegistryImpl();
-        ActionRegistryImpl.registerBuiltins(actionRegistry);
+        this.actionRegistry.applyCompiledCatalog(
+            pluginConfig.actionCatalog().blueprints(),
+            pluginConfig.triggers()
+        );
 
         this.interactionRegistry = new InteractionRegistryImpl();
         this.viewerTracker = new SpatialViewerTracker();
@@ -175,6 +178,10 @@ public final class AetherPetsRuntime implements AetherPetsAPI.Provider {
             skinService.clearCaches();
             ItemSpecConverter.clearCache();
             PluginConfig.ReloadReport cfgReport = pluginConfig.reload();
+            actionRegistry.applyCompiledCatalog(
+                pluginConfig.actionCatalog().blueprints(),
+                pluginConfig.triggers()
+            );
             if (permissionService != null) {
                 permissionService.invalidateAll();
             }
@@ -218,11 +225,17 @@ public final class AetherPetsRuntime implements AetherPetsAPI.Provider {
             player -> new PetMenuGui(this, player, 0).open()
         ));
         interactionRegistry.register(DefaultInteractionHandlers.ownerEquipHandler(this));
+        interactionRegistry.register(DefaultInteractionHandlers.ownerFeedHandler(
+            () -> pluginConfig.triggers(),
+            actionRegistry
+        ));
         interactionRegistry.register(DefaultInteractionHandlers.ownerPettingHandler(
-            () -> pluginConfig.interaction()
+            () -> pluginConfig.triggers(),
+            actionRegistry
         ));
         interactionRegistry.register(DefaultInteractionHandlers.nonOwnerShyHandler(
-            () -> pluginConfig.interaction()
+            () -> pluginConfig.triggers(),
+            actionRegistry
         ));
     }
 
@@ -305,6 +318,10 @@ public final class AetherPetsRuntime implements AetherPetsAPI.Provider {
 
     public AppearanceRegistryImpl appearanceRegistryImpl() {
         return appearanceRegistry;
+    }
+
+    public ActionRegistryImpl actionRegistryImpl() {
+        return actionRegistry;
     }
 
     @Override

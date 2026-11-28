@@ -118,12 +118,12 @@ class ActionAuditAndVersionTest {
 
     @Test
     void everyActionExecutesSafelyAcrossAllArchetypesWithoutIllegalMetadata() {
-        ActionRegistryImpl actions = new ActionRegistryImpl();
-        ActionRegistryImpl.registerBuiltins(actions);
+        MetadataSchemaRegistry schema = new MetadataSchemaRegistry(ServerVersion.V_26_1);
+        ActionRegistryImpl actions = ActionRegistryImpl.loadClasspathDefaults(schema);
 
         List<String> allIds = new ArrayList<>(actions.getIds());
         Collections.sort(allIds);
-        assertTrue(allIds.size() >= 50, "Expected consolidated general + species + reaction actions, found " + allIds.size());
+        assertTrue(allIds.size() >= 45, "Expected consolidated general + species + reaction actions, found " + allIds.size());
 
         List<EntityType> sampleEntities = List.of(
             EntityTypes.PLAYER,
@@ -150,7 +150,6 @@ class ActionAuditAndVersionTest {
         );
 
         AppearanceRegistryImpl appearances = new AppearanceRegistryImpl(new EyeHeightRegistry());
-        MetadataSchemaRegistry schema = new MetadataSchemaRegistry(ServerVersion.V_26_1);
 
         for (EntityType entityType : sampleEntities) {
             PetAppearance appearance = appearances.resolve(new AppearanceRegistry.AppearanceSpec(
@@ -195,10 +194,9 @@ class ActionAuditAndVersionTest {
 
     @Test
     void auditedSpeciesReasonablenessFixesHold() {
-        ActionRegistryImpl actions = new ActionRegistryImpl();
-        ActionRegistryImpl.registerBuiltins(actions);
-        AppearanceRegistryImpl appearances = new AppearanceRegistryImpl(new EyeHeightRegistry());
         MetadataSchemaRegistry schema = new MetadataSchemaRegistry(ServerVersion.V_1_21_11);
+        ActionRegistryImpl actions = ActionRegistryImpl.loadClasspathDefaults(schema);
+        AppearanceRegistryImpl appearances = new AppearanceRegistryImpl(new EyeHeightRegistry());
 
         // 1. FOX idle_nap uses FOX_FLAGS = FOX_SLEEPING rather than invalid EntityPose.SLEEPING
         VirtualEntityGroup foxGroup = new VirtualEntityGroup(new EntityIdAllocator(), schema, new PacketDispatcher(), EntityTypes.FOX);

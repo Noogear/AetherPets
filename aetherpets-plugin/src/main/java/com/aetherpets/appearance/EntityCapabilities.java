@@ -41,6 +41,8 @@ public final class EntityCapabilities {
     public static final int FLAG_ITEM_DISPLAY_SWAP = 1 << 8;
     public static final int FLAG_FULL_HUMANOID = 1 << 9;
     public static final int FLAG_BODY_WEARER = 1 << 10;
+    public static final int FLAG_BABY_AGEABLE = 1 << 11;
+    public static final int FLAG_BABY_PIGLIN = 1 << 12;
 
     private static final int DEFAULT_QUADRUPED_FLAGS = FLAG_LIVING;
     private static final Profile DEFAULT_QUADRUPED = new Profile(Archetype.QUADRUPED, DEFAULT_QUADRUPED_FLAGS);
@@ -56,16 +58,24 @@ public final class EntityCapabilities {
 
         // Full humanoid mobs with armor + hand item + swing
         registerAll(Archetype.HUMANOID,
-            FLAG_LIVING | FLAG_ARM_SWING | FLAG_HAND_ITEM | FLAG_FULL_HUMANOID,
+            FLAG_LIVING | FLAG_ARM_SWING | FLAG_HAND_ITEM | FLAG_FULL_HUMANOID | FLAG_BABY_AGEABLE,
             EntityTypes.ZOMBIE, EntityTypes.HUSK, EntityTypes.DROWNED, EntityTypes.ZOMBIE_VILLAGER,
-            EntityTypes.ZOMBIFIED_PIGLIN, EntityTypes.SKELETON, EntityTypes.STRAY, EntityTypes.BOGGED,
-            EntityTypes.PARCHED, EntityTypes.WITHER_SKELETON, EntityTypes.PIGLIN, EntityTypes.PIGLIN_BRUTE,
+            EntityTypes.ZOMBIFIED_PIGLIN);
+
+        registerAll(Archetype.HUMANOID,
+            FLAG_LIVING | FLAG_ARM_SWING | FLAG_HAND_ITEM | FLAG_FULL_HUMANOID,
+            EntityTypes.SKELETON, EntityTypes.STRAY, EntityTypes.BOGGED,
+            EntityTypes.PARCHED, EntityTypes.WITHER_SKELETON, EntityTypes.PIGLIN_BRUTE,
             EntityTypes.GIANT);
 
+        register(EntityTypes.PIGLIN, Archetype.HUMANOID,
+            FLAG_LIVING | FLAG_ARM_SWING | FLAG_HAND_ITEM | FLAG_FULL_HUMANOID | FLAG_BABY_PIGLIN);
+
         // Humanoid/illager casters & villagers
-        registerAll(Archetype.HUMANOID,
-            FLAG_LIVING | FLAG_ARM_SWING | FLAG_SLEEP_POSE | FLAG_HAND_ITEM,
-            EntityTypes.VILLAGER, EntityTypes.WANDERING_TRADER);
+        register(EntityTypes.VILLAGER, Archetype.HUMANOID,
+            FLAG_LIVING | FLAG_ARM_SWING | FLAG_SLEEP_POSE | FLAG_HAND_ITEM | FLAG_BABY_AGEABLE);
+        register(EntityTypes.WANDERING_TRADER, Archetype.HUMANOID,
+            FLAG_LIVING | FLAG_ARM_SWING | FLAG_SLEEP_POSE | FLAG_HAND_ITEM);
 
         registerAll(Archetype.HUMANOID,
             FLAG_LIVING | FLAG_ARM_SWING | FLAG_HAND_ITEM,
@@ -89,26 +99,30 @@ public final class EntityCapabilities {
         PROFILES.put(EntityTypes.INTERACTION, NON_LIVING_INTERACTION);
 
         // Tameable animals
-        register(EntityTypes.WOLF, Archetype.TAMEABLE, FLAG_LIVING | FLAG_TAMEABLE_SIT | FLAG_BODY_WEARER);
-        register(EntityTypes.CAT, Archetype.TAMEABLE, FLAG_LIVING | FLAG_TAMEABLE_SIT);
+        register(EntityTypes.WOLF, Archetype.TAMEABLE, FLAG_LIVING | FLAG_TAMEABLE_SIT | FLAG_BODY_WEARER | FLAG_BABY_AGEABLE);
+        register(EntityTypes.CAT, Archetype.TAMEABLE, FLAG_LIVING | FLAG_TAMEABLE_SIT | FLAG_BABY_AGEABLE);
         register(EntityTypes.PARROT, Archetype.FLYING, FLAG_LIVING | FLAG_TAMEABLE_SIT);
 
         // Flying mobs
         register(EntityTypes.ALLAY, Archetype.FLYING, FLAG_LIVING | FLAG_ARM_SWING | FLAG_HAND_ITEM);
         register(EntityTypes.VEX, Archetype.FLYING, FLAG_LIVING | FLAG_ARM_SWING | FLAG_HAND_ITEM);
-        register(EntityTypes.HAPPY_GHAST, Archetype.FLYING, FLAG_LIVING | FLAG_BODY_WEARER);
+        register(EntityTypes.HAPPY_GHAST, Archetype.FLYING, FLAG_LIVING | FLAG_BODY_WEARER | FLAG_BABY_AGEABLE);
+        registerAll(Archetype.FLYING, FLAG_LIVING | FLAG_BABY_AGEABLE,
+            EntityTypes.BEE, EntityTypes.CHICKEN);
         registerAll(Archetype.FLYING, FLAG_LIVING,
-            EntityTypes.BEE, EntityTypes.BAT, EntityTypes.PHANTOM, EntityTypes.BLAZE,
-            EntityTypes.GHAST, EntityTypes.BREEZE, EntityTypes.CHICKEN);
+            EntityTypes.BAT, EntityTypes.PHANTOM, EntityTypes.BLAZE,
+            EntityTypes.GHAST, EntityTypes.BREEZE);
 
         // Aquatic mobs
         register(EntityTypes.DOLPHIN, Archetype.AQUATIC, FLAG_LIVING | FLAG_HAND_ITEM);
-        registerAll(Archetype.AQUATIC, FLAG_LIVING | FLAG_BODY_WEARER,
+        registerAll(Archetype.AQUATIC, FLAG_LIVING | FLAG_BODY_WEARER | FLAG_BABY_AGEABLE,
             EntityTypes.NAUTILUS, EntityTypes.ZOMBIE_NAUTILUS);
+        registerAll(Archetype.AQUATIC, FLAG_LIVING | FLAG_BABY_AGEABLE,
+            EntityTypes.AXOLOTL, EntityTypes.TURTLE);
         registerAll(Archetype.AQUATIC, FLAG_LIVING,
-            EntityTypes.AXOLOTL, EntityTypes.COD, EntityTypes.SALMON, EntityTypes.PUFFERFISH,
+            EntityTypes.COD, EntityTypes.SALMON, EntityTypes.PUFFERFISH,
             EntityTypes.TROPICAL_FISH, EntityTypes.SQUID, EntityTypes.GLOW_SQUID,
-            EntityTypes.GUARDIAN, EntityTypes.ELDER_GUARDIAN, EntityTypes.TURTLE, EntityTypes.TADPOLE);
+            EntityTypes.GUARDIAN, EntityTypes.ELDER_GUARDIAN, EntityTypes.TADPOLE);
 
         // Slime-like, Shell, Boss
         registerAll(Archetype.SLIME_LIKE, FLAG_LIVING, EntityTypes.SLIME, EntityTypes.MAGMA_CUBE);
@@ -116,12 +130,17 @@ public final class EntityCapabilities {
         register(EntityTypes.WARDEN, Archetype.BOSS, FLAG_LIVING | FLAG_ARM_SWING);
         registerAll(Archetype.BOSS, FLAG_LIVING, EntityTypes.ENDER_DRAGON, EntityTypes.WITHER);
 
-        // Special quadrupeds (hand holders / body wearers / sitters)
-        registerAll(Archetype.QUADRUPED, FLAG_LIVING | FLAG_HAND_ITEM, EntityTypes.FOX, EntityTypes.PANDA);
-        registerAll(Archetype.QUADRUPED, FLAG_LIVING | FLAG_BODY_WEARER,
+        // Special quadrupeds (hand holders / body wearers / sitters / ageables)
+        registerAll(Archetype.QUADRUPED, FLAG_LIVING | FLAG_HAND_ITEM | FLAG_BABY_AGEABLE, EntityTypes.FOX, EntityTypes.PANDA);
+        registerAll(Archetype.QUADRUPED, FLAG_LIVING | FLAG_BODY_WEARER | FLAG_BABY_AGEABLE,
             EntityTypes.HORSE, EntityTypes.LLAMA, EntityTypes.TRADER_LLAMA);
-        registerAll(Archetype.QUADRUPED, FLAG_LIVING | FLAG_SITTING_POSE,
+        registerAll(Archetype.QUADRUPED, FLAG_LIVING | FLAG_SITTING_POSE | FLAG_BABY_AGEABLE,
             EntityTypes.CAMEL, EntityTypes.CAMEL_HUSK);
+        registerAll(Archetype.QUADRUPED, FLAG_LIVING | FLAG_BABY_AGEABLE,
+            EntityTypes.COW, EntityTypes.PIG, EntityTypes.SHEEP, EntityTypes.DONKEY, EntityTypes.MULE,
+            EntityTypes.SKELETON_HORSE, EntityTypes.ZOMBIE_HORSE, EntityTypes.SNIFFER, EntityTypes.ARMADILLO,
+            EntityTypes.POLAR_BEAR, EntityTypes.GOAT, EntityTypes.HOGLIN, EntityTypes.STRIDER,
+            EntityTypes.OCELOT, EntityTypes.RABBIT, EntityTypes.MOOSHROOM, EntityTypes.ZOGLIN);
     }
 
     private EntityCapabilities() {
@@ -198,6 +217,25 @@ public final class EntityCapabilities {
 
     public static boolean supportsAnyEquipment(@Nullable EntityType entityType) {
         return (flags(entityType) & (FLAG_FULL_HUMANOID | FLAG_HAND_ITEM | FLAG_BODY_WEARER | FLAG_ITEM_DISPLAY_SWAP)) != 0;
+    }
+
+    public static boolean supportsBaby(@Nullable EntityType type) {
+        return (flags(type) & (FLAG_BABY_AGEABLE | FLAG_BABY_PIGLIN)) != 0;
+    }
+
+    /**
+     * Returns the protocol DataWatcher index storing {@code isBaby} for the given entity type,
+     * or {@code -1} when the entity type does not support baby metadata.
+     */
+    public static int babyMetadataIndex(@Nullable EntityType type) {
+        int f = flags(type);
+        if ((f & FLAG_BABY_PIGLIN) != 0) {
+            return com.aetherpets.packet.MetadataSchemaRegistry.PIGLIN_IS_BABY;
+        }
+        if ((f & FLAG_BABY_AGEABLE) != 0) {
+            return com.aetherpets.packet.MetadataSchemaRegistry.AGEABLE_IS_BABY;
+        }
+        return -1;
     }
 
     /**

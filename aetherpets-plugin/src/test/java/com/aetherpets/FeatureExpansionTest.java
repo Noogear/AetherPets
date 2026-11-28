@@ -5,7 +5,8 @@ import com.aether.config.core.ResourceProvider;
 import com.aetherpets.action.ActionContextImpl;
 import com.aetherpets.action.ActionRegistryImpl;
 import com.aetherpets.action.ActionStateMachineImpl;
-import com.aetherpets.action.SpeciesActions;
+import com.aetherpets.action.script.ActionTriggerConfig;
+import com.aetherpets.action.script.ActionTriggerConfig.*;
 import com.aetherpets.api.action.*;
 import com.aetherpets.api.appearance.PetAppearance;
 import com.aetherpets.api.appearance.SkinSpec;
@@ -26,7 +27,6 @@ import com.aetherpets.packet.PacketDispatcher;
 import com.aetherpets.packet.VirtualEntityGroup;
 import com.aetherpets.reaction.OwnerGestureDetector;
 import com.aetherpets.reaction.OwnerReactionController;
-import com.aetherpets.reaction.ReactionActions;
 import com.aetherpets.runtime.BackgroundIoExecutor;
 import com.aetherpets.runtime.OwnerStateBuffer;
 import com.aetherpets.skin.SkinService;
@@ -116,8 +116,8 @@ class FeatureExpansionTest {
 
     @Test
     void pillar3ExpandedSpeciesActionsAndTimelineRollbackWorkCleanly() {
-        ActionRegistryImpl registry = new ActionRegistryImpl();
-        ActionRegistryImpl.registerBuiltins(registry);
+        MetadataSchemaRegistry schema = new MetadataSchemaRegistry(ServerVersion.V_1_21_4);
+        ActionRegistryImpl registry = ActionRegistryImpl.loadClasspathDefaults(schema);
 
         EntityType[] newSpecies = {
             EntityTypes.PANDA, EntityTypes.AXOLOTL, EntityTypes.BREEZE, EntityTypes.FROG,
@@ -131,8 +131,7 @@ class FeatureExpansionTest {
             assertNotEquals("celebrate", special.id(), "Expected species override for " + type.getName());
         }
 
-        // Verify PufferPuff TimelineAction sets PUFFERFISH_STATE and cleans up after completion
-        MetadataSchemaRegistry schema = new MetadataSchemaRegistry(ServerVersion.V_1_21_4);
+        // Verify puffer_puff timeline sets PUFFERFISH_STATE and cleans up after completion
         VirtualEntityGroup group = new VirtualEntityGroup(
             new EntityIdAllocator(), schema, new PacketDispatcher(), EntityTypes.PUFFERFISH
         );
@@ -143,7 +142,7 @@ class FeatureExpansionTest {
             new ActionContextImpl(pufferPet, group, false, null), false
         );
 
-        assertTrue(fsm.play(SpeciesActions.pufferPuff()));
+        assertTrue(fsm.play(registry.createForEntity("puffer_puff", EntityTypes.PUFFERFISH).orElseThrow()));
         assertEquals(1, group.primary().metadata().getRawValue(MetadataSchemaRegistry.PUFFERFISH_STATE));
         for (int i = 0; i < 15; i++) {
             fsm.tick();
@@ -175,10 +174,9 @@ class FeatureExpansionTest {
         assertEquals(OwnerGestureDetector.Gesture.SHAKE, detector.sample(30f, 0f));
 
         // 2. Reaction controller sustained debounce + release + impulse preemption
-        ActionRegistryImpl registry = new ActionRegistryImpl();
-        ActionRegistryImpl.registerBuiltins(registry);
-
         MetadataSchemaRegistry schema = new MetadataSchemaRegistry(ServerVersion.V_1_21_4);
+        ActionRegistryImpl registry = ActionRegistryImpl.loadClasspathDefaults(schema);
+
         VirtualEntityGroup wolfGroup = new VirtualEntityGroup(
             new EntityIdAllocator(), schema, new PacketDispatcher(), EntityTypes.WOLF
         );
@@ -190,7 +188,34 @@ class FeatureExpansionTest {
         );
 
         OwnerReactionController controller = new OwnerReactionController(registry, fsm, EntityTypes.WOLF);
-        MainConfig.ReactionSettings cfg = new MainConfig.ReactionSettings(true, 3, 20, true, true);
+        ReactionTriggerSettings reactionCfg = new ReactionTriggerSettings(
+            true,
+            SustainedRule.of(true, 3, "react_sleep"),
+            SustainedRule.of(true, 3, "react_boost"),
+            SustainedRule.of(true, 3, "react_boost"),
+            SustainedRule.of(true, 3, "react_sprint"),
+            SustainedRule.of(true, 3, "react_rest"),
+            SustainedRule.of(true, 3, "react_rest"),
+            ImpulseRule.of(true, 20, "react_alarm"),
+            0.5,
+            ImpulseRule.of(true, 20, "react_strike"),
+            false,
+            ImpulseRule.of(true, 20, "react_beg"),
+            ImpulseRule.of(true, 20, "react_hop"),
+            true,
+            ImpulseRule.of(true, 20, "react_nod"),
+            10.0f, 18, 50,
+            ImpulseRule.of(true, 20, "react_shake"),
+            18.0f, 18, 50
+        );
+        ActionTriggerConfig cfg = new ActionTriggerConfig(
+            1L,
+            GlobalSettings.DEFAULT,
+            IdleSettings.DEFAULT,
+            InteractionTriggerSettings.DEFAULT,
+            reactionCfg,
+            Map.of()
+        );
         OwnerStateBuffer.OwnerState state = new OwnerStateBuffer.OwnerState();
         state.alive = true;
         state.hidden = false;
@@ -201,10 +226,10 @@ class FeatureExpansionTest {
         controller.tick(state, 0, cfg);
         assertTrue(fsm.getCurrentAction().isEmpty());
 
-        // 3rd tick meets holdTicks -> wolf starts REACT_REST
+        // 3rd tick meets holdTicks -> wolf starts react_rest
         controller.tick(state, 0, cfg);
         assertTrue(fsm.getCurrentAction().isPresent());
-        assertEquals(ReactionActions.REACT_REST, fsm.getCurrentAction().get().id());
+        assertEquals("react_rest", fsm.getCurrentAction().get().id());
         assertEquals(ActionCategory.REACTION, fsm.getCurrentAction().get().category());
 
         // Releasing sneak stops sustained reaction immediately
@@ -215,15 +240,16 @@ class FeatureExpansionTest {
         // Consume impulse triggers Wolf begging (WOLF_BEGGING metadata set)
         controller.tick(state, OwnerStateBuffer.PULSE_CONSUME, cfg);
         assertTrue(fsm.getCurrentAction().isPresent());
-        assertEquals(ReactionActions.REACT_BEG, fsm.getCurrentAction().get().id());
+        assertEquals("react_beg_wolf", fsm.getCurrentAction().get().id());
         assertEquals(Boolean.TRUE, wolfGroup.primary().metadata().getRawValue(MetadataSchemaRegistry.WOLF_BEGGING));
 
-        // Also validate new config defaults load cleanly
+        // Also validate new config + trigger defaults load cleanly
         ConfigManager cm = PluginConfig.createConfigManager();
         PluginConfig loadedCfg = new PluginConfig(cm, tempDir, CLASSPATH_RESOURCES, d -> {}, msg -> {});
         assertTrue(loadedCfg.main().interaction().equipEnabled());
         assertEquals(MainConfig.EquipMode.COSMETIC, loadedCfg.main().interaction().equipMode());
-        assertTrue(loadedCfg.main().reactions().enabled());
+        assertTrue(loadedCfg.triggers().reactions().enabled());
+        assertTrue(loadedCfg.triggers().interaction().feedEnabled());
     }
 
     private static final class StubPet implements ActivePet {

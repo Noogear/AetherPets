@@ -10,9 +10,11 @@ import com.aetherpets.api.pet.ActivePet;
 import com.aetherpets.appearance.EntityCapabilities;
 import com.aetherpets.appearance.ItemSpecConverter;
 import com.aetherpets.packet.MetadataContainer;
+import com.aetherpets.packet.MetadataSchemaRegistry;
 import com.aetherpets.packet.VirtualEntityGroup;
 import com.aetherpets.pet.ActivePetImpl;
 import com.aetherpets.tracker.WorldSpatialGrid;
+import com.aetherpets.util.FastTrig;
 import com.github.retrooper.packetevents.protocol.entity.pose.EntityPose;
 import com.github.retrooper.packetevents.protocol.entity.type.EntityType;
 import com.github.retrooper.packetevents.protocol.particle.Particle;
@@ -26,6 +28,7 @@ import org.bukkit.Sound;
 import org.bukkit.World;
 import org.jetbrains.annotations.Nullable;
 
+import java.util.Arrays;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
@@ -39,6 +42,12 @@ public final class ActionContextImpl implements ActionContext {
 
     private static final ConcurrentHashMap<Sound, com.github.retrooper.packetevents.protocol.sound.Sound> SOUND_CACHE =
         new ConcurrentHashMap<>();
+
+    private static final int INITIAL_EFFECT_CAPACITY = 8;
+    private static final byte EFFECT_PARTICLE = 1;
+    private static final byte EFFECT_SOUND = 2;
+    private static final byte EFFECT_ANIMATION = 3;
+    private static final byte EFFECT_STATUS = 4;
 
     private final ActivePet pet;
     private final @Nullable ActivePetImpl fastPet;
@@ -54,6 +63,18 @@ public final class ActionContextImpl implements ActionContext {
     private double frameOffsetZ;
     private float frameYawOffset;
     private float framePitchOffset;
+    private final double[] rpnStack = new double[16];
+
+    // Pre-allocated deferred effect buffers so particles/sounds/animations flush AFTER movement & metadata
+    private int effectCount;
+    private byte[] effectKinds = new byte[INITIAL_EFFECT_CAPACITY];
+    private Object[] effectPayloads = new Object[INITIAL_EFFECT_CAPACITY];
+    private double[] effectOx = new double[INITIAL_EFFECT_CAPACITY];
+    private double[] effectOy = new double[INITIAL_EFFECT_CAPACITY];
+    private double[] effectOz = new double[INITIAL_EFFECT_CAPACITY];
+    private int[] effectInts = new int[INITIAL_EFFECT_CAPACITY];
+    private float[] effectFloatA = new float[INITIAL_EFFECT_CAPACITY];
+    private float[] effectFloatB = new float[INITIAL_EFFECT_CAPACITY];
 
     public ActionContextImpl(
         ActivePet pet,
@@ -79,6 +100,28 @@ public final class ActionContextImpl implements ActionContext {
         framePitchOffset = 0.0f;
     }
 
+    /**
+     * Rotates the accumulated pet-local offsets (X=right, Y=up, Z=forward) into world coordinates
+     * using the pet's base facing yaw.
+     */
+    public void resolveWorldOffset(float baseYawDegrees, double[] outXyz) {
+        double rx = frameOffsetX;
+        double ry = frameOffsetY;
+        double fz = frameOffsetZ;
+        if (rx == 0.0 && fz == 0.0) {
+            outXyz[0] = 0.0;
+            outXyz[1] = ry;
+            outXyz[2] = 0.0;
+            return;
+        }
+        double yawRad = Math.toRadians(baseYawDegrees);
+        double cos = FastTrig.cos(yawRad);
+        double sin = FastTrig.sin(yawRad);
+        outXyz[0] = -rx * cos - fz * sin;
+        outXyz[1] = ry;
+        outXyz[2] = -rx * sin + fz * cos;
+    }
+
     public double frameOffsetX() {
         return frameOffsetX;
     }
@@ -101,6 +144,73 @@ public final class ActionContextImpl implements ActionContext {
 
     public float framePitchOffset() {
         return framePitchOffset;
+    }
+
+    public double[] rpnStack() {
+        return rpnStack;
+    }
+
+    public int pendingEffectCount() {
+        return effectCount;
+    }
+
+    public boolean isHeadLimbOverridden() {
+        return armorStandRig
+            && entityGroup.primary().metadata().hasOverlayAt(MetadataSchemaRegistry.ARMOR_STAND_HEAD_ROT);
+    }
+
+    public void clearPendingEffects() {
+        if (effectCount > 0) {
+            Arrays.fill(effectPayloads, 0, effectCount, null);
+            effectCount = 0;
+        }
+    }
+
+    /**
+     * Flushes queued particles, sounds, animations, and entity statuses at the resolved render
+     * transform so packets are always emitted after position and metadata updates.
+     */
+    public void flushEffects(double renderX, double renderY, double renderZ, float facingYawDegrees) {
+        int count = effectCount;
+        if (count == 0) {
+            return;
+        }
+        double yawRad = Math.toRadians(facingYawDegrees);
+        double cos = FastTrig.cos(yawRad);
+        double sin = FastTrig.sin(yawRad);
+
+        try {
+            for (int i = 0; i < count; i++) {
+                switch (effectKinds[i]) {
+                    case EFFECT_PARTICLE -> {
+                        double lx = effectOx[i];
+                        double ly = effectOy[i];
+                        double lz = effectOz[i];
+                        double wx = renderX + (-lx * cos - lz * sin);
+                        double wy = renderY + ly;
+                        double wz = renderZ + (-lx * sin + lz * cos);
+                        entityGroup.sendParticle((Particle<?>) effectPayloads[i], wx, wy, wz, effectInts[i], effectFloatA[i]);
+                    }
+                    case EFFECT_SOUND -> entityGroup.sendSound(
+                        (com.github.retrooper.packetevents.protocol.sound.Sound) effectPayloads[i],
+                        renderX,
+                        renderY,
+                        renderZ,
+                        effectFloatA[i],
+                        effectFloatB[i]
+                    );
+                    case EFFECT_ANIMATION -> entityGroup.sendAnimation(
+                        (WrapperPlayServerEntityAnimation.EntityAnimationType) effectPayloads[i]
+                    );
+                    case EFFECT_STATUS -> entityGroup.sendStatus(effectInts[i]);
+                    default -> {
+                    }
+                }
+            }
+        } finally {
+            Arrays.fill(effectPayloads, 0, count, null);
+            effectCount = 0;
+        }
     }
 
     @Override
@@ -193,7 +303,7 @@ public final class ActionContextImpl implements ActionContext {
             case CRITICAL_HIT -> WrapperPlayServerEntityAnimation.EntityAnimationType.CRITICAL_HIT;
             case MAGIC_CRITICAL_HIT -> WrapperPlayServerEntityAnimation.EntityAnimationType.MAGIC_CRITICAL_HIT;
         };
-        entityGroup.sendAnimation(peType);
+        queueEffect(EFFECT_ANIMATION, peType, 0.0, 0.0, 0.0, 0, 0.0f, 0.0f);
     }
 
     @Override
@@ -201,7 +311,7 @@ public final class ActionContextImpl implements ActionContext {
         if ((capabilityFlags & EntityCapabilities.FLAG_LIVING) == 0) {
             return;
         }
-        entityGroup.sendStatus(status);
+        queueEffect(EFFECT_STATUS, null, 0.0, 0.0, 0.0, status, 0.0f, 0.0f);
     }
 
     @Override
@@ -216,12 +326,10 @@ public final class ActionContextImpl implements ActionContext {
 
     @Override
     public void spawnParticle(Particle<?> particle, double ox, double oy, double oz, int count, float spread) {
-        if (fastPet != null) {
-            entityGroup.sendParticle(particle, fastPet.renderX() + ox, fastPet.renderY() + oy, fastPet.renderZ() + oz, count, spread);
-        } else {
-            Vec3 pos = pet.renderPosition();
-            entityGroup.sendParticle(particle, pos.x() + ox, pos.y() + oy, pos.z() + oz, count, spread);
+        if (particle == null) {
+            return;
         }
+        queueEffect(EFFECT_PARTICLE, particle, ox, oy, oz, count, spread, 0.0f);
     }
 
     @Override
@@ -242,12 +350,39 @@ public final class ActionContextImpl implements ActionContext {
             || !entityGroup.primary().metadata().schema().isSoundSupported(sound)) {
             return;
         }
-        if (fastPet != null) {
-            entityGroup.sendSound(sound, fastPet.renderX(), fastPet.renderY(), fastPet.renderZ(), volume, pitch);
-        } else {
-            Vec3 pos = pet.renderPosition();
-            entityGroup.sendSound(sound, pos.x(), pos.y(), pos.z(), volume, pitch);
+        queueEffect(EFFECT_SOUND, sound, 0.0, 0.0, 0.0, 0, volume, pitch);
+    }
+
+    private void queueEffect(
+        byte kind,
+        @Nullable Object payload,
+        double ox,
+        double oy,
+        double oz,
+        int intVal,
+        float floatA,
+        float floatB
+    ) {
+        if (effectCount >= effectKinds.length) {
+            int nextCap = effectKinds.length * 2;
+            effectKinds = Arrays.copyOf(effectKinds, nextCap);
+            effectPayloads = Arrays.copyOf(effectPayloads, nextCap);
+            effectOx = Arrays.copyOf(effectOx, nextCap);
+            effectOy = Arrays.copyOf(effectOy, nextCap);
+            effectOz = Arrays.copyOf(effectOz, nextCap);
+            effectInts = Arrays.copyOf(effectInts, nextCap);
+            effectFloatA = Arrays.copyOf(effectFloatA, nextCap);
+            effectFloatB = Arrays.copyOf(effectFloatB, nextCap);
         }
+        int idx = effectCount++;
+        effectKinds[idx] = kind;
+        effectPayloads[idx] = payload;
+        effectOx[idx] = ox;
+        effectOy[idx] = oy;
+        effectOz[idx] = oz;
+        effectInts[idx] = intVal;
+        effectFloatA[idx] = floatA;
+        effectFloatB[idx] = floatB;
     }
 
     @Override

@@ -202,6 +202,14 @@ public final class AetherPetsCommand {
             if (name.startsWith(rem)) {
                 builder.suggest(name);
             }
+            if (rem.endsWith(":")) {
+                String base = rem.substring(0, rem.length() - 1);
+                if (name.equalsIgnoreCase(base)) {
+                    builder.suggest(name + ":baby");
+                }
+            } else if ((name + ":baby").startsWith(rem) && rem.contains(":")) {
+                builder.suggest(name + ":baby");
+            }
         }
         return builder.buildFuture();
     }
@@ -282,11 +290,20 @@ public final class AetherPetsCommand {
         if (rawTarget == null || rawTarget.isBlank()) {
             return null;
         }
-        Optional<PetDefinition> defOpt = petManager.getDefinition(rawTarget);
+        String normalized = stripBabySuffix(rawTarget);
+        Optional<PetDefinition> defOpt = petManager.getDefinition(normalized);
         if (defOpt.isPresent()) {
             return AppearanceRegistryImpl.resolveEntityTypeOptional(defOpt.get().appearanceSpec().entityTypeName()).orElse(null);
         }
-        return AppearanceRegistryImpl.resolveEntityTypeOptional(rawTarget).orElse(null);
+        return AppearanceRegistryImpl.resolveEntityTypeOptional(normalized).orElse(null);
+    }
+
+    private static boolean hasBabySuffix(@Nullable String rawTarget) {
+        return rawTarget != null && rawTarget.toLowerCase(Locale.ROOT).endsWith(":baby");
+    }
+
+    private static String stripBabySuffix(String rawTarget) {
+        return hasBabySuffix(rawTarget) ? rawTarget.substring(0, rawTarget.length() - 5) : rawTarget;
     }
 
     private int openMenu(CommandSender sender) {
@@ -517,6 +534,7 @@ public final class AetherPetsCommand {
             messages.send(sender, "player-only");
             return Command.SINGLE_SUCCESS;
         }
+        boolean baby = hasBabySuffix(entityArg);
         EntityType entityType = resolveEntityOrPet(entityArg);
         if (entityType == null || !runtime.schemaRegistry().isEntitySupported(entityType)) {
             messages.send(sender, "action-test-unsupported", MessageService.unparsed("entity", entityArg));
@@ -528,12 +546,12 @@ public final class AetherPetsCommand {
             return Command.SINGLE_SUCCESS;
         }
 
-        petManager.spawnPreviewPet(player, entityType, actionOrAll).thenAccept(ok -> {
+        petManager.spawnPreviewPet(player, entityType, baby, actionOrAll).thenAccept(ok -> {
             if (!ok) {
                 return;
             }
             scheduler.runForEntity(player, () -> {
-                String key = entityType.getName().getKey();
+                String key = entityType.getName().getKey() + (baby ? ":baby" : "");
                 if (showcaseAll && actionRegistry instanceof ActionRegistryImpl impl) {
                     var profile = impl.describeForEntity(entityType);
                     int count = profile.exclusiveActions().size() + 9;

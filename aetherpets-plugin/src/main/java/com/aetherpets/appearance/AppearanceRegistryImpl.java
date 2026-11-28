@@ -61,6 +61,9 @@ public final class AppearanceRegistryImpl implements AppearanceRegistry {
         register("mob", spec -> {
             EntityType entityType = resolveEntityType(spec.entityTypeName());
             double eyeHeight = eyeHeightRegistry.getEyeHeight(entityType);
+            if (spec.baby() && EntityCapabilities.supportsBaby(entityType)) {
+                eyeHeight *= 0.5;
+            }
             return new MobAppearance(
                 "mob",
                 entityType,

@@ -23,6 +23,7 @@ public final class ActionStateMachineImpl implements ActionStateMachine {
     private final BooleanSupplier onLoopThread;
 
     private volatile @Nullable PetAction currentAction;
+    private volatile boolean shutdown;
     private int elapsedTicks;
 
     public ActionStateMachineImpl(ActionContextImpl context, boolean emitBukkitEvents) {
@@ -91,6 +92,9 @@ public final class ActionStateMachineImpl implements ActionStateMachine {
     }
 
     private void startActionImmediate(PetAction action) {
+        if (shutdown) {
+            return;
+        }
         PetAction active = this.currentAction;
         if (active != null && action.priority() < active.priority()) {
             return;
@@ -105,31 +109,63 @@ public final class ActionStateMachineImpl implements ActionStateMachine {
 
     @Override
     public boolean stop(String actionId) {
-        if (currentAction != null && currentAction.id().equalsIgnoreCase(actionId)) {
-            stopCurrentInternal(StopReason.CANCELLED);
+        if (actionId == null) {
+            return false;
+        }
+        PetAction active = currentAction;
+        if (active == null || !active.id().equalsIgnoreCase(actionId)) {
+            return false;
+        }
+        if (!onLoopThread.getAsBoolean()) {
+            loopDispatcher.accept(() -> {
+                if (currentAction != null && currentAction.id().equalsIgnoreCase(actionId)) {
+                    stopCurrentInternal(StopReason.CANCELLED);
+                }
+            });
             return true;
         }
-        return false;
+        stopCurrentInternal(StopReason.CANCELLED);
+        return true;
     }
 
     @Override
     public void stopCategory(ActionCategory category) {
-        if (currentAction != null && currentAction.category() == category) {
-            stopCurrentInternal(StopReason.CANCELLED);
+        if (category == null || currentAction == null || currentAction.category() != category) {
+            return;
         }
+        if (!onLoopThread.getAsBoolean()) {
+            loopDispatcher.accept(() -> {
+                if (currentAction != null && currentAction.category() == category) {
+                    stopCurrentInternal(StopReason.CANCELLED);
+                }
+            });
+            return;
+        }
+        stopCurrentInternal(StopReason.CANCELLED);
     }
 
     @Override
     public void stopCurrent() {
-        if (currentAction != null) {
-            stopCurrentInternal(StopReason.CANCELLED);
+        if (currentAction == null) {
+            return;
         }
+        if (!onLoopThread.getAsBoolean()) {
+            loopDispatcher.accept(() -> {
+                if (currentAction != null) {
+                    stopCurrentInternal(StopReason.CANCELLED);
+                }
+            });
+            return;
+        }
+        stopCurrentInternal(StopReason.CANCELLED);
     }
 
     public void shutdown() {
+        shutdown = true;
         if (currentAction != null) {
             stopCurrentInternal(StopReason.DESPAWNED);
         }
+        context.clearPendingEffects();
     }
 
     @Override
@@ -146,16 +182,23 @@ public final class ActionStateMachineImpl implements ActionStateMachine {
     }
 
     public boolean isBlockingMovement() {
-        return currentAction != null && currentAction.isBlockingMovement();
+        PetAction active = currentAction;
+        return active != null && active.isBlockingMovement();
+    }
+
+    public boolean isSuppressingBobbing() {
+        PetAction active = currentAction;
+        return active != null && active.suppressesBobbing();
     }
 
     public void tick() {
         context.beginFrame();
-        if (currentAction == null) {
+        PetAction active = currentAction;
+        if (active == null) {
             return;
         }
 
-        ActionResult result = currentAction.tick(context, elapsedTicks++);
+        ActionResult result = active.tick(context, elapsedTicks++);
         if (result == ActionResult.FINISHED) {
             stopCurrentInternal(StopReason.COMPLETED);
         }
@@ -172,6 +215,9 @@ public final class ActionStateMachineImpl implements ActionStateMachine {
         context.clearTraitOverlays();
         context.clearEquipmentOverlays();
         context.restoreDefaultTargetProvider();
+        if (reason != StopReason.COMPLETED) {
+            context.clearPendingEffects();
+        }
         context.beginFrame();
 
         if (emitBukkitEvents && PetActionEndEvent.getHandlerList().getRegisteredListeners().length > 0) {

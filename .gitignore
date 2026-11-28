@@ -1,11 +1,12 @@
 # Gradle
 .gradle/
 **/build/
+**/bin/
 !gradle/wrapper/gradle-wrapper.jar
 
-# CI & Release
+# Build & Release
+out/
 dist/
-.ci-aether-config/
 
 # IDE / Agent / OS
 .idea/

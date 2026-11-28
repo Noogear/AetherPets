@@ -38,12 +38,15 @@ public final class RaycastObstacleAvoidance {
             }
         }
 
-        // Floor clearance & ceiling avoidance
-        if (!grid.isPassable((int) Math.floor(x), (int) Math.floor(y - 0.55), (int) Math.floor(z))) {
-            fy += strength * 1.1;
-        }
-        if (!grid.isPassable((int) Math.floor(x), (int) Math.floor(y + 0.85), (int) Math.floor(z))) {
-            fy -= strength * 0.9;
+        int bx = (int) Math.floor(x);
+        int bz = (int) Math.floor(z);
+        // Floor clearance & ceiling avoidance with corridor oscillation damping
+        boolean floorBlocked = !grid.isPassable(bx, (int) Math.floor(y - 0.45), bz);
+        boolean ceilBlocked = !grid.isPassable(bx, (int) Math.floor(y + 0.75), bz);
+        if (floorBlocked && !ceilBlocked) {
+            fy += strength * 0.9;
+        } else if (ceilBlocked && !floorBlocked) {
+            fy -= strength * 0.75;
         }
 
         outForce[0] = fx;

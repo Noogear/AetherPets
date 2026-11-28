@@ -13,6 +13,7 @@ import org.bukkit.entity.Player;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.EventPriority;
 import org.bukkit.event.Listener;
+import org.bukkit.event.block.Action;
 import org.bukkit.event.entity.EntityDamageByEntityEvent;
 import org.bukkit.event.entity.EntityDamageEvent;
 import org.bukkit.event.entity.PlayerDeathEvent;
@@ -20,6 +21,7 @@ import org.bukkit.event.inventory.ClickType;
 import org.bukkit.event.inventory.InventoryClickEvent;
 import org.bukkit.event.inventory.InventoryDragEvent;
 import org.bukkit.event.player.PlayerChangedWorldEvent;
+import org.bukkit.event.player.PlayerInteractEvent;
 import org.bukkit.event.player.PlayerItemConsumeEvent;
 import org.bukkit.event.player.PlayerJoinEvent;
 import org.bukkit.event.player.PlayerMoveEvent;
@@ -101,6 +103,7 @@ public final class PluginEventBridge implements Listener {
                 : data.selectedPetId();
             if (!targetPet.equals(data.selectedPetId())) {
                 data.setSelectedPetId(targetPet);
+                petManager.markUserDirty(player.getUniqueId());
             }
             runtime.scheduler().runForEntityLater(player, () -> {
                 if (player.isOnline() && !player.isDead()) {
@@ -157,8 +160,12 @@ public final class PluginEventBridge implements Listener {
 
     @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
     public void onEntityDamage(EntityDamageEvent event) {
-        if (event.getEntity() instanceof Player victim && event.getFinalDamage() > 0.0) {
-            runtime.petManagerImpl().emitOwnerPulse(victim.getUniqueId(), OwnerStateBuffer.PULSE_HURT);
+        if (event.getEntity() instanceof Player victim) {
+            double minDamage = runtime.pluginConfig().triggers().reactions().hurtMinDamage();
+            double dmg = event.getFinalDamage();
+            if (minDamage <= 0.0 ? dmg > 0.0 : dmg >= minDamage) {
+                runtime.petManagerImpl().emitOwnerPulse(victim.getUniqueId(), OwnerStateBuffer.PULSE_HURT);
+            }
         }
     }
 
@@ -166,6 +173,15 @@ public final class PluginEventBridge implements Listener {
     public void onEntityAttack(EntityDamageByEntityEvent event) {
         if (event.getDamager() instanceof Player attacker) {
             runtime.petManagerImpl().emitOwnerPulse(attacker.getUniqueId(), OwnerStateBuffer.PULSE_ATTACK);
+        }
+    }
+
+    @EventHandler(priority = EventPriority.MONITOR)
+    public void onSwingInteract(PlayerInteractEvent event) {
+        Action action = event.getAction();
+        if ((action == Action.LEFT_CLICK_AIR || action == Action.LEFT_CLICK_BLOCK)
+            && runtime.pluginConfig().triggers().reactions().attackIncludeSwing()) {
+            runtime.petManagerImpl().emitOwnerPulse(event.getPlayer().getUniqueId(), OwnerStateBuffer.PULSE_ATTACK);
         }
     }
 
@@ -199,7 +215,7 @@ public final class PluginEventBridge implements Listener {
             new PetMenuGui(runtime, player, gui.page() - 1).open();
             return;
         }
-        if (slot == PetMenuGui.SLOT_NEXT_PAGE) {
+        if (slot == PetMenuGui.SLOT_NEXT_PAGE && gui.hasNextPage()) {
             new PetMenuGui(runtime, player, gui.page() + 1).open();
             return;
         }

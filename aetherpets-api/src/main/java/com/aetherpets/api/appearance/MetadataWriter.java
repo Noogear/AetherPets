@@ -28,6 +28,9 @@ public interface MetadataWriter {
 
     void setBaby(boolean baby);
 
+    default void setElytraFlying(boolean flying) {
+    }
+
     void setTamed(boolean tamed);
 
     void setSitting(boolean sitting);

@@ -39,8 +39,9 @@ public final class MetadataSchemaRegistry {
     public static final byte MOB_FLAG_LEFT_HANDED = 0x02;
     public static final byte MOB_FLAG_AGGRESSIVE = 0x04;
 
-    // AgeableMob (16)
+    // AgeableMob (16) and Piglin (17, index 16 is IMMUNE_TO_ZOMBIFICATION)
     public static final int AGEABLE_IS_BABY = 16;
+    public static final int PIGLIN_IS_BABY = 17;
 
     // TameableAnimal (17..18)
     public static final int TAMEABLE_FLAGS = 17;

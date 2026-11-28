@@ -6,7 +6,9 @@ import com.aetherpets.api.navigation.PetNavigator;
 import com.aetherpets.api.navigation.TargetPoint;
 import com.aetherpets.api.navigation.TargetProvider;
 import com.aetherpets.api.pet.ActivePet;
+import com.aetherpets.config.MainConfig;
 import com.aetherpets.runtime.OwnerStateBuffer;
+import com.aetherpets.util.FastTrig;
 import org.bukkit.World;
 import org.jetbrains.annotations.Nullable;
 
@@ -15,14 +17,21 @@ import java.util.List;
 import java.util.Queue;
 
 /**
- * Zero-GC per-pet floating navigation runtime combining shoulder formations, primitive
- * critically damped spring physics, 27-bit voxel avoidance, and bounded 3D A* fallback.
+ * Zero-GC per-pet floating navigation runtime supporting comfort-radius hover and yaw-locked shoulder
+ * follow formations, eye-height vertical alignment, critically damped spring physics,
+ * 27-bit voxel avoidance, and bounded 3D A* fallback.
  */
 public final class FloatingNavigatorImpl implements PetNavigator {
+
+    private static final double MIN_PERSONAL_RADIUS_SQ = 0.85 * 0.85;
+    private static final double OWNER_MOVE_YAW_THRESHOLD_SQ = 0.06 * 0.06;
 
     private final OwnerTargetProvider defaultProvider = new OwnerTargetProvider();
     private final FormationOffset formation;
     private final SpringLocomotion locomotion;
+    private final MainConfig.FollowMode followMode;
+    private final double comfortRadiusSq;
+    private final double stopRadius;
     private final double teleportDistanceSq;
     private final double avoidanceStrength;
 
@@ -34,6 +43,16 @@ public final class FloatingNavigatorImpl implements PetNavigator {
     private double previousDistSq = Double.MAX_VALUE;
     private int stuckTicks;
     private int astarCooldown;
+
+    private boolean hasComfortAnchor;
+    private double comfortAnchorX;
+    private double comfortAnchorZ;
+    private boolean inComfortIdle;
+
+    private boolean hasLockedShoulderYaw;
+    private float lockedShoulderYaw;
+    private double lastMoveOwnerX;
+    private double lastMoveOwnerZ;
 
     private @Nullable World lastWorld;
     private boolean lastTeleported;
@@ -49,7 +68,41 @@ public final class FloatingNavigatorImpl implements PetNavigator {
         double teleportDistance,
         double avoidanceStrength
     ) {
+        this(
+            initialPos,
+            formation,
+            MainConfig.FollowMode.COMFORT_HOVER,
+            2.2,
+            1.5,
+            stiffness,
+            damping,
+            maxSpeed,
+            bobbingAmplitude,
+            bobbingFrequency,
+            teleportDistance,
+            avoidanceStrength
+        );
+    }
+
+    public FloatingNavigatorImpl(
+        Vec3 initialPos,
+        FormationOffset formation,
+        MainConfig.FollowMode followMode,
+        double comfortRadius,
+        double stopRadius,
+        double stiffness,
+        double damping,
+        double maxSpeed,
+        double bobbingAmplitude,
+        double bobbingFrequency,
+        double teleportDistance,
+        double avoidanceStrength
+    ) {
         this.formation = formation;
+        this.followMode = followMode != null ? followMode : MainConfig.FollowMode.COMFORT_HOVER;
+        double effectiveComfort = Math.max(1.0, comfortRadius);
+        this.comfortRadiusSq = effectiveComfort * effectiveComfort;
+        this.stopRadius = Math.max(0.8, Math.min(stopRadius, effectiveComfort));
         this.locomotion = new SpringLocomotion(
             initialPos, stiffness, damping, maxSpeed, bobbingAmplitude, bobbingFrequency
         );
@@ -124,32 +177,99 @@ public final class FloatingNavigatorImpl implements PetNavigator {
         double targetX;
         double targetY;
         double targetZ;
-        float targetYaw;
         double desiredX;
         double desiredY;
         double desiredZ;
 
-        if (activeProvider == defaultProvider && formation instanceof ShoulderOffsetFormation shoulder) {
+        double curX = locomotion.physicsX();
+        double curY = locomotion.physicsY();
+        double curZ = locomotion.physicsZ();
+        var def = pet.definition();
+        var appearance = pet.appearance();
+        double petEyeHeight = appearance != null ? appearance.eyeHeight() * appearance.scale() : 0.4;
+        double defHeightOffset = def != null ? def.heightOffset() : 0.0;
+
+        boolean defaultOwnerMode = (activeProvider == defaultProvider);
+        this.inComfortIdle = false;
+
+        if (defaultOwnerMode) {
             defaultProvider.updateStationary(state.eyeX, state.eyeY, state.eyeZ);
             targetWorld = state.world;
             targetX = state.eyeX;
             targetY = state.eyeY;
             targetZ = state.eyeZ;
-            targetYaw = state.yaw;
-            var def = pet.definition();
-            shoulder.computeOffsetInto(
-                targetYaw,
-                def != null ? def.heightOffset() : 0.0,
-                def != null ? def.shoulderOffset() : null,
-                offsetScratch
-            );
-            desiredX = targetX + offsetScratch[0];
-            desiredY = targetY + offsetScratch[1];
-            desiredZ = targetZ + offsetScratch[2];
+
+            double eyeAlignedY = Math.max(state.eyeY - 1.55, state.eyeY + defHeightOffset + 0.15 - petEyeHeight);
+
+            if (followMode == MainConfig.FollowMode.COMFORT_HOVER) {
+                double hx = curX - targetX;
+                double hz = curZ - targetZ;
+                double horizDistSq = hx * hx + hz * hz;
+                if (horizDistSq > comfortRadiusSq) {
+                    hasComfortAnchor = false;
+                    double inv = stopRadius / Math.sqrt(horizDistSq);
+                    desiredX = targetX + hx * inv;
+                    desiredZ = targetZ + hz * inv;
+                } else if (horizDistSq < MIN_PERSONAL_RADIUS_SQ) {
+                    hasComfortAnchor = false;
+                    if (horizDistSq > 1.0e-4) {
+                        double inv = stopRadius / Math.sqrt(horizDistSq);
+                        desiredX = targetX + hx * inv;
+                        desiredZ = targetZ + hz * inv;
+                    } else {
+                        // Step gently to the side of current facing rather than behind owner's back
+                        double yawRad = Math.toRadians(state.yaw);
+                        desiredX = targetX - FastTrig.cos(yawRad) * stopRadius;
+                        desiredZ = targetZ - FastTrig.sin(yawRad) * stopRadius;
+                    }
+                } else {
+                    if (!hasComfortAnchor) {
+                        comfortAnchorX = curX;
+                        comfortAnchorZ = curZ;
+                        hasComfortAnchor = true;
+                    }
+                    desiredX = comfortAnchorX;
+                    desiredZ = comfortAnchorZ;
+                }
+                desiredY = eyeAlignedY;
+                inComfortIdle = hasComfortAnchor
+                    && Math.abs(curY - desiredY) < 0.2
+                    && locomotion.velocityLengthSquared() < 0.01;
+            } else if (formation instanceof ShoulderOffsetFormation shoulder) {
+                // Only update shoulder anchor yaw when the owner physically walks so camera spins never swing the pet
+                if (!hasLockedShoulderYaw) {
+                    lockedShoulderYaw = state.yaw;
+                    lastMoveOwnerX = targetX;
+                    lastMoveOwnerZ = targetZ;
+                    hasLockedShoulderYaw = true;
+                } else {
+                    double omx = targetX - lastMoveOwnerX;
+                    double omz = targetZ - lastMoveOwnerZ;
+                    if (omx * omx + omz * omz > OWNER_MOVE_YAW_THRESHOLD_SQ) {
+                        lockedShoulderYaw = state.yaw;
+                        lastMoveOwnerX = targetX;
+                        lastMoveOwnerZ = targetZ;
+                    }
+                }
+                shoulder.computeOffsetInto(
+                    lockedShoulderYaw,
+                    defHeightOffset,
+                    def != null ? def.shoulderOffset() : null,
+                    offsetScratch
+                );
+                desiredX = targetX + offsetScratch[0];
+                desiredY = Math.max(state.eyeY - 1.55, eyeAlignedY + (offsetScratch[1] - defHeightOffset - 0.35));
+                desiredZ = targetZ + offsetScratch[2];
+            } else {
+                TargetPoint targetPoint = defaultProvider.resolveFromState(state);
+                Vec3 offset = formation.computeOffset(targetPoint, pet);
+                desiredX = targetX + offset.x();
+                desiredY = Math.max(state.eyeY - 1.55, eyeAlignedY + (offset.y() - defHeightOffset));
+                desiredZ = targetZ + offset.z();
+            }
         } else {
-            TargetPoint targetPoint = activeProvider == defaultProvider
-                ? defaultProvider.resolveFromState(state)
-                : activeProvider.resolveTarget(pet).orElseGet(() -> defaultProvider.resolveFromState(state));
+            TargetPoint targetPoint = activeProvider.resolveTarget(pet)
+                .orElseGet(() -> defaultProvider.resolveFromState(state));
 
             targetWorld = targetPoint.world();
             if (targetWorld == null) {
@@ -158,7 +278,6 @@ public final class FloatingNavigatorImpl implements PetNavigator {
             targetX = targetPoint.position().x();
             targetY = targetPoint.position().y();
             targetZ = targetPoint.position().z();
-            targetYaw = targetPoint.yaw();
             Vec3 offset = formation.computeOffset(targetPoint, pet);
             desiredX = targetX + offset.x();
             desiredY = targetY + offset.y();
@@ -166,18 +285,18 @@ public final class FloatingNavigatorImpl implements PetNavigator {
         }
 
         this.lastWorld = targetWorld;
-        double curX = locomotion.physicsX();
-        double curY = locomotion.physicsY();
-        double curZ = locomotion.physicsZ();
         double dtx = curX - desiredX;
         double dty = curY - desiredY;
         double dtz = curZ - desiredZ;
         double distToDesiredSq = dtx * dtx + dty * dty + dtz * dtz;
 
         if (!targetWorld.equals(pet.world()) || distToDesiredSq > teleportDistanceSq) {
+            hasComfortAnchor = false;
+            inComfortIdle = false;
             Vec3 desiredVec = new Vec3(desiredX, desiredY, desiredZ);
             Vec3 safePos = findSafeSpiralPoint(state, desiredVec, state.eyePosition());
-            locomotion.snapTo(safePos.x(), safePos.y(), safePos.z(), targetYaw, 0.0f);
+            float snapYaw = SpringLocomotion.computeYawTo(safePos.x(), safePos.z(), targetX, targetZ);
+            locomotion.snapTo(safePos.x(), safePos.y(), safePos.z(), snapYaw, 0.0f);
             waypoints.clear();
             stuckTicks = 0;
             this.lastTeleported = true;
@@ -236,7 +355,8 @@ public final class FloatingNavigatorImpl implements PetNavigator {
             }
         }
 
-        boolean skipProbing = distToDesiredSq < 0.25 && locomotion.velocityLengthSquared() < 1.0e-4;
+        boolean skipProbing = inComfortIdle
+            || (distToDesiredSq < 0.25 && locomotion.velocityLengthSquared() < 1.0e-4);
         if (skipProbing) {
             avoidanceScratch[0] = 0.0;
             avoidanceScratch[1] = 0.0;
@@ -247,11 +367,23 @@ public final class FloatingNavigatorImpl implements PetNavigator {
             );
         }
 
-        float lookYaw = distToDesiredSq > 1.5
-            ? SpringLocomotion.computeYawTo(curX, curZ, targetX, targetZ)
-            : targetYaw;
-        float lookPitch = distToDesiredSq > 1.5
-            ? SpringLocomotion.computePitchTo(curX, curY, curZ, targetX, targetY, targetZ)
+        double lookTargetX = targetX;
+        double lookTargetY = targetY;
+        double lookTargetZ = targetZ;
+        if (!waypoints.isEmpty()) {
+            Vec3 wp = waypoints.peek();
+            lookTargetX = wp.x();
+            lookTargetY = wp.y() + petEyeHeight;
+            lookTargetZ = wp.z();
+        }
+
+        double ldx = lookTargetX - curX;
+        double ldz = lookTargetZ - curZ;
+        float lookYaw = (ldx * ldx + ldz * ldz) > 0.0625
+            ? SpringLocomotion.computeYawTo(curX, curZ, lookTargetX, lookTargetZ)
+            : locomotion.yaw();
+        float lookPitch = (ldx * ldx + ldz * ldz) > 0.0625
+            ? SpringLocomotion.computePitchTo(curX, curY + petEyeHeight, curZ, lookTargetX, lookTargetY, lookTargetZ)
             : 0.0f;
 
         locomotion.step(
