@@ -67,6 +67,7 @@ public final class PluginEventBridge implements Listener {
     public void onQuit(PlayerQuitEvent event) {
         UUID uuid = event.getPlayer().getUniqueId();
         runtime.clearRename(uuid);
+        com.aetherpets.gui.PetMenuGui.clearViewer(uuid);
         runtime.skinService().invalidateMirror(uuid);
         if (runtime.permissionService() != null) {
             runtime.permissionService().invalidate(uuid);
