@@ -24,6 +24,7 @@ class AetherConfigIntegrationTest {
 
     @Test
     void loadsMainConfigMessagesAndModularPetProfiles(@TempDir Path tempDir) throws Exception {
+        TestPacketEventsBootstrap.ensureLoaded();
         ConfigManager cm = PluginConfig.createConfigManager();
 
         MessageService messages = new MessageService(cm, tempDir, CLASSPATH_RESOURCES);

@@ -1,7 +1,6 @@
 package com.aetherpets.bridge;
 
 import com.aetherpets.config.MessageService;
-import com.aetherpets.gui.PetMenuGui;
 import com.aetherpets.pet.PetManagerImpl;
 import com.aetherpets.runtime.AetherPetsRuntime;
 import com.aetherpets.runtime.OwnerStateBuffer;
@@ -17,9 +16,6 @@ import org.bukkit.event.block.Action;
 import org.bukkit.event.entity.EntityDamageByEntityEvent;
 import org.bukkit.event.entity.EntityDamageEvent;
 import org.bukkit.event.entity.PlayerDeathEvent;
-import org.bukkit.event.inventory.ClickType;
-import org.bukkit.event.inventory.InventoryClickEvent;
-import org.bukkit.event.inventory.InventoryDragEvent;
 import org.bukkit.event.player.PlayerChangedWorldEvent;
 import org.bukkit.event.player.PlayerInteractEvent;
 import org.bukkit.event.player.PlayerItemConsumeEvent;
@@ -28,14 +24,9 @@ import org.bukkit.event.player.PlayerMoveEvent;
 import org.bukkit.event.player.PlayerQuitEvent;
 import org.bukkit.event.player.PlayerRespawnEvent;
 import org.bukkit.event.player.PlayerTeleportEvent;
-import org.bukkit.inventory.ItemStack;
-import org.bukkit.inventory.meta.ItemMeta;
-import org.bukkit.persistence.PersistentDataType;
 
 import java.util.Locale;
-import java.util.Set;
 import java.util.UUID;
-import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * Single consolidated Bukkit event bridge routing player lifecycle, spatial tracking,
@@ -44,7 +35,6 @@ import java.util.concurrent.ConcurrentHashMap;
 public final class PluginEventBridge implements Listener {
 
     private final AetherPetsRuntime runtime;
-    private final Set<UUID> pendingRename = ConcurrentHashMap.newKeySet();
 
     public PluginEventBridge(AetherPetsRuntime runtime) {
         this.runtime = runtime;
@@ -76,7 +66,7 @@ public final class PluginEventBridge implements Listener {
     @EventHandler(priority = EventPriority.MONITOR)
     public void onQuit(PlayerQuitEvent event) {
         UUID uuid = event.getPlayer().getUniqueId();
-        pendingRename.remove(uuid);
+        runtime.clearRename(uuid);
         runtime.skinService().invalidateMirror(uuid);
         if (runtime.permissionService() != null) {
             runtime.permissionService().invalidate(uuid);
@@ -194,93 +184,10 @@ public final class PluginEventBridge implements Listener {
     // GUI & Chat Nickname Input
     // -------------------------------------------------------------------------
 
-    @EventHandler
-    public void onInventoryClick(InventoryClickEvent event) {
-        if (!(event.getInventory().getHolder() instanceof PetMenuGui gui)) {
-            return;
-        }
-        event.setCancelled(true);
-        if (!(event.getWhoClicked() instanceof Player player)) {
-            return;
-        }
-        if (event.getClickedInventory() != event.getView().getTopInventory()) {
-            return;
-        }
-
-        PetManagerImpl petManager = runtime.petManagerImpl();
-        MessageService messages = runtime.messageService();
-        int slot = event.getSlot();
-
-        if (slot == PetMenuGui.SLOT_PREV_PAGE && gui.page() > 0) {
-            new PetMenuGui(runtime, player, gui.page() - 1).open();
-            return;
-        }
-        if (slot == PetMenuGui.SLOT_NEXT_PAGE && gui.hasNextPage()) {
-            new PetMenuGui(runtime, player, gui.page() + 1).open();
-            return;
-        }
-        if (slot == PetMenuGui.SLOT_ENABLE_TOGGLE) {
-            boolean current = petManager.getUserData(player.getUniqueId()).map(d -> d.enabled()).orElse(true);
-            petManager.setEnabled(player, !current);
-            new PetMenuGui(runtime, player, gui.page()).open();
-            return;
-        }
-        if (slot == PetMenuGui.SLOT_RANDOM_TOGGLE) {
-            if (!runtime.permissionService().hasPermission(player, "aetherpets.random")) {
-                messages.send(player, "no-permission");
-                return;
-            }
-            boolean current = petManager.getUserData(player.getUniqueId()).map(d -> d.randomOnRespawn()).orElse(false);
-            petManager.setRandomOnRespawn(player, !current);
-            new PetMenuGui(runtime, player, gui.page()).open();
-            return;
-        }
-        if (slot == PetMenuGui.SLOT_NICKNAME) {
-            if (event.getClick() == ClickType.RIGHT || event.getClick() == ClickType.SHIFT_RIGHT) {
-                boolean vis = petManager.getUserData(player.getUniqueId()).map(d -> d.nicknameVisible()).orElse(false);
-                petManager.setNicknameVisible(player, !vis);
-                new PetMenuGui(runtime, player, gui.page()).open();
-            } else {
-                if (!runtime.permissionService().hasPermission(player, "aetherpets.rename")) {
-                    messages.send(player, "no-permission");
-                    return;
-                }
-                pendingRename.add(player.getUniqueId());
-                player.closeInventory();
-                messages.send(player, "prompt-rename");
-            }
-            return;
-        }
-
-        ItemStack clicked = event.getCurrentItem();
-        if (clicked == null || !clicked.hasItemMeta()) {
-            return;
-        }
-        ItemMeta meta = clicked.getItemMeta();
-        String petId = meta.getPersistentDataContainer().get(gui.petIdKey(), PersistentDataType.STRING);
-        if (petId != null) {
-            petManager.switchPet(player, petId).thenAccept(ok -> {
-                if (ok) {
-                    runtime.scheduler().runForEntity(player, () -> {
-                        messages.send(player, "pet-switched", MessageService.unparsed("pet", petId));
-                        new PetMenuGui(runtime, player, gui.page()).open();
-                    }, null);
-                }
-            });
-        }
-    }
-
-    @EventHandler
-    public void onInventoryDrag(InventoryDragEvent event) {
-        if (event.getInventory().getHolder() instanceof PetMenuGui) {
-            event.setCancelled(true);
-        }
-    }
-
     @EventHandler(priority = EventPriority.LOWEST)
     public void onChat(AsyncChatEvent event) {
         Player player = event.getPlayer();
-        if (!pendingRename.remove(player.getUniqueId())) {
+        if (!runtime.consumeRename(player.getUniqueId())) {
             return;
         }
         event.setCancelled(true);

@@ -1,0 +1,45 @@
+Title: '<#38bdf8><bold>AetherPets <gray>» <white>宠物仓库'
+
+Options:
+  Min-Click-Delay: 120
+  Shared-Pane: false
+
+Layout:
+  - '#########'
+  - '#.......#'
+  - '#.......#'
+  - '#.......#'
+  - '#.......#'
+  - '<#R#E#N#>'
+
+Icons:
+  '#':
+    display:
+      material: GRAY_STAINED_GLASS_PANE
+      name: ' '
+      hide-tooltip: true
+  '<':
+    display:
+      material: ARROW
+      name: '<yellow>« 上一页 <gray>({current}/{total})'
+      click-sound: 'minecraft:ui.button.click'
+  '>':
+    display:
+      material: ARROW
+      name: '<yellow>下一页 » <gray>({current}/{total})'
+      click-sound: 'minecraft:ui.button.click'
+  R:
+    display:
+      material: ENDER_EYE
+      name: '<aqua>复活随机切换宠物'
+      click-sound: 'minecraft:ui.button.click'
+  E:
+    display:
+      material: LIME_DYE
+      name: '<green>宠物显示开关'
+      click-sound: 'minecraft:ui.button.click'
+  N:
+    display:
+      material: NAME_TAG
+      name: '<gold>自定义宠物昵称'
+      click-sound: 'minecraft:ui.button.click'

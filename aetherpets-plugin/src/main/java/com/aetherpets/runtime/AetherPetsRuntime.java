@@ -258,6 +258,20 @@ public final class AetherPetsRuntime implements AetherPetsAPI.Provider {
         return logger;
     }
 
+    private final java.util.Set<java.util.UUID> pendingRename = java.util.concurrent.ConcurrentHashMap.newKeySet();
+
+    public void beginRename(org.bukkit.entity.Player player) {
+        pendingRename.add(player.getUniqueId());
+    }
+
+    public boolean consumeRename(java.util.UUID uuid) {
+        return pendingRename.remove(uuid);
+    }
+
+    public void clearRename(java.util.UUID uuid) {
+        pendingRename.remove(uuid);
+    }
+
     public AetherScheduler scheduler() {
         return scheduler;
     }

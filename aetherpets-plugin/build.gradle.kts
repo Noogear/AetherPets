@@ -15,6 +15,7 @@ dependencies {
     implementation("com.aether:aether-packet")
     implementation("com.aether:aether-hook")
     implementation("com.aether:aether-command")
+    implementation("com.aether:aether-gui")
 
     compileOnly("io.papermc.paper:paper-api:1.21.4-R0.1-SNAPSHOT")
     compileOnly("com.github.retrooper:packetevents-spigot:2.14.0")
@@ -47,6 +48,7 @@ tasks.named<com.github.jengelman.gradle.plugins.shadow.tasks.ShadowJar>("shadowJ
     }
     relocate("com.zaxxer.hikari", "com.aetherpets.libs.hikari")
     relocate("com.aether", "com.aetherpets.libs.aether")
+    relocate("net.momirealms.sparrow.ui", "com.aetherpets.libs.sparrow.ui")
 }
 
 tasks.named("assemble") {
