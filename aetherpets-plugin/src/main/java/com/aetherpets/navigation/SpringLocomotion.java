@@ -2,7 +2,7 @@ package com.aetherpets.navigation;
 
 import com.aetherpets.api.math.Rotation;
 import com.aetherpets.api.math.Vec3;
-import com.aetherpets.util.FastTrig;
+import com.aether.common.math.FastTrig;
 
 /**
  * Critically damped spring-damper physics solver storing primitive scalars to eliminate

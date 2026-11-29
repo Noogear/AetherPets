@@ -4,7 +4,7 @@ import com.aetherpets.api.math.Vec3;
 import com.aetherpets.api.navigation.FormationOffset;
 import com.aetherpets.api.navigation.TargetPoint;
 import com.aetherpets.api.pet.ActivePet;
-import com.aetherpets.util.FastTrig;
+import com.aether.common.math.FastTrig;
 import org.jetbrains.annotations.Nullable;
 
 /**

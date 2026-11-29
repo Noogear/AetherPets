@@ -5,7 +5,7 @@ import com.aetherpets.gui.PetMenuGui;
 import com.aetherpets.pet.PetManagerImpl;
 import com.aetherpets.runtime.AetherPetsRuntime;
 import com.aetherpets.runtime.OwnerStateBuffer;
-import com.aetherpets.scheduler.SchedulerAdapter;
+import com.aether.runtime.scheduler.AetherScheduler;
 import io.papermc.paper.event.player.AsyncChatEvent;
 import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer;
 import org.bukkit.Location;
@@ -60,7 +60,7 @@ public final class PluginEventBridge implements Listener {
         runtime.viewerTracker().refreshPlayerUser(player, player.getLocation());
 
         PetManagerImpl petManager = runtime.petManagerImpl();
-        SchedulerAdapter scheduler = runtime.scheduler();
+        AetherScheduler scheduler = runtime.scheduler();
         petManager.loadUser(player).thenAccept(data -> {
             if (!data.enabled()) {
                 return;

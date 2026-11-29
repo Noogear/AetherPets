@@ -1,6 +1,6 @@
 package com.aetherpets.runtime;
 
-import com.aetherpets.packet.PacketDispatcher;
+import com.aether.packet.PacketDispatcher;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.ArrayList;

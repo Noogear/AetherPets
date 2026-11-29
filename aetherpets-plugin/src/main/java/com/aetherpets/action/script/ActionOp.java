@@ -51,8 +51,8 @@ public final class ActionOp {
             }
             if (orbitRadius > 0.0 && op.kind == OP_PARTICLE) {
                 double angle = tick * orbitSpeed;
-                double rx = op.ox + com.aetherpets.util.FastTrig.cos(angle) * orbitRadius;
-                double rz = op.oz + com.aetherpets.util.FastTrig.sin(angle) * orbitRadius;
+                double rx = op.ox + com.aether.common.math.FastTrig.cos(angle) * orbitRadius;
+                double rz = op.oz + com.aether.common.math.FastTrig.sin(angle) * orbitRadius;
                 ctx.spawnParticle(op.particle, rx, op.oy, rz, op.count, op.f1);
                 return;
             }

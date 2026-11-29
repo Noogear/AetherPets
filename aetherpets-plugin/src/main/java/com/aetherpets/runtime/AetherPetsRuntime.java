@@ -1,5 +1,7 @@
 package com.aetherpets.runtime;
 
+import com.aether.runtime.executor.BackgroundIoExecutor;
+
 import com.aether.config.core.ConfigManager;
 import com.aether.config.core.ReloadResult;
 import com.aether.config.paper.PaperDiagnostics;
@@ -20,16 +22,16 @@ import com.aetherpets.gui.PetMenuGui;
 import com.aetherpets.interaction.DefaultInteractionHandlers;
 import com.aetherpets.interaction.InteractionRegistryImpl;
 import com.aetherpets.interaction.PacketInteractionRouter;
-import com.aetherpets.packet.EntityIdAllocator;
+import com.aether.packet.EntityIdAllocator;
 import com.aetherpets.packet.MetadataSchemaRegistry;
-import com.aetherpets.packet.PacketDispatcher;
+import com.aether.packet.PacketDispatcher;
 import com.aetherpets.permission.LuckPermsBridge;
 import com.aetherpets.permission.PermissionService;
 import com.aetherpets.pet.PetManagerImpl;
 import com.aetherpets.runtime.OwnerStateBuffer;
-import com.aetherpets.scheduler.SchedulerAdapter;
+import com.aether.runtime.scheduler.AetherScheduler;
 import com.aetherpets.skin.SkinService;
-import com.aetherpets.skin.SkinsRestorerBridge;
+import com.aether.hook.skin.SkinsRestorerBridge;
 import com.aetherpets.storage.SqlUserStorage;
 import com.aetherpets.storage.UserStorage;
 import com.aetherpets.storage.YamlUserStorage;
@@ -51,7 +53,7 @@ public final class AetherPetsRuntime implements AetherPetsAPI.Provider {
     private final JavaPlugin plugin;
     private final ComponentLogger logger;
 
-    private SchedulerAdapter scheduler;
+    private AetherScheduler scheduler;
     private BackgroundIoExecutor ioExecutor;
     private PetEventLoopGroup eventLoops;
     private MessageService messageService;
@@ -88,8 +90,8 @@ public final class AetherPetsRuntime implements AetherPetsAPI.Provider {
 
         this.schemaRegistry = new MetadataSchemaRegistry();
         this.pluginConfig = new PluginConfig(configManager, plugin, schemaRegistry);
-        this.scheduler = new SchedulerAdapter(plugin);
-        this.ioExecutor = new BackgroundIoExecutor();
+        this.scheduler = new AetherScheduler(plugin);
+        this.ioExecutor = new BackgroundIoExecutor("AetherPets-IO");
         this.idAllocator = new EntityIdAllocator();
         this.packetDispatcher = new PacketDispatcher();
         this.eventLoops = new PetEventLoopGroup(
@@ -206,7 +208,7 @@ public final class AetherPetsRuntime implements AetherPetsAPI.Provider {
             userStorage.close();
         }
         if (ioExecutor != null) {
-            ioExecutor.shutdown(5L);
+            ioExecutor.shutdownAndAwait(5_000L);
         }
     }
 
@@ -215,7 +217,7 @@ public final class AetherPetsRuntime implements AetherPetsAPI.Provider {
             eventLoops.shutdown(1000L);
         }
         if (ioExecutor != null) {
-            ioExecutor.shutdown(2L);
+            ioExecutor.shutdownAndAwait(2_000L);
         }
     }
 
@@ -242,9 +244,9 @@ public final class AetherPetsRuntime implements AetherPetsAPI.Provider {
     private UserStorage createStorage(MainConfig.DatabaseSettings settings) {
         return switch (settings.type()) {
             case SQLITE, MYSQL, MARIADB ->
-                new SqlUserStorage(plugin.getDataFolder(), settings, ioExecutor.executor());
+                new SqlUserStorage(plugin.getDataFolder(), settings, ioExecutor);
             case YAML ->
-                new YamlUserStorage(plugin.getDataFolder(), ioExecutor.executor());
+                new YamlUserStorage(plugin.getDataFolder(), ioExecutor);
         };
     }
 
@@ -256,7 +258,7 @@ public final class AetherPetsRuntime implements AetherPetsAPI.Provider {
         return logger;
     }
 
-    public SchedulerAdapter scheduler() {
+    public AetherScheduler scheduler() {
         return scheduler;
     }
 

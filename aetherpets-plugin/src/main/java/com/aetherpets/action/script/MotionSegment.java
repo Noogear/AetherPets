@@ -4,7 +4,7 @@ import com.aetherpets.action.ActionContextImpl;
 import com.aetherpets.action.KeyframeTrack;
 import com.aetherpets.api.action.ActionContext;
 import com.aetherpets.appearance.EntityCapabilities;
-import com.aetherpets.util.FastTrig;
+import com.aether.common.math.FastTrig;
 import com.github.retrooper.packetevents.protocol.entity.type.EntityType;
 import com.github.retrooper.packetevents.protocol.entity.type.EntityTypes;
 import org.jetbrains.annotations.Nullable;

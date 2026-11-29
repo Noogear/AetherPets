@@ -11,7 +11,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
-import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executor;
 
 /**
  * Zero-dependency asynchronous per-player YAML storage executing all disk I/O on the shared {@code ioExecutor}.
@@ -19,9 +19,9 @@ import java.util.concurrent.ExecutorService;
 public final class YamlUserStorage implements UserStorage {
 
     private final File userDataDir;
-    private final ExecutorService ioExecutor;
+    private final Executor ioExecutor;
 
-    public YamlUserStorage(File dataFolder, ExecutorService ioExecutor) {
+    public YamlUserStorage(File dataFolder, Executor ioExecutor) {
         this.userDataDir = new File(dataFolder, "userdata");
         this.ioExecutor = Objects.requireNonNull(ioExecutor, "ioExecutor");
     }

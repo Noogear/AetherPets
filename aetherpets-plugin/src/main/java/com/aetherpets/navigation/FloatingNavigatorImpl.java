@@ -8,7 +8,7 @@ import com.aetherpets.api.navigation.TargetProvider;
 import com.aetherpets.api.pet.ActivePet;
 import com.aetherpets.config.MainConfig;
 import com.aetherpets.runtime.OwnerStateBuffer;
-import com.aetherpets.util.FastTrig;
+import com.aether.common.math.FastTrig;
 import org.bukkit.World;
 import org.jetbrains.annotations.Nullable;
 

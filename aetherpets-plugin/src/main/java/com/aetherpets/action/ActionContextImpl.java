@@ -14,7 +14,7 @@ import com.aetherpets.packet.MetadataSchemaRegistry;
 import com.aetherpets.packet.VirtualEntityGroup;
 import com.aetherpets.pet.ActivePetImpl;
 import com.aetherpets.tracker.WorldSpatialGrid;
-import com.aetherpets.util.FastTrig;
+import com.aether.common.math.FastTrig;
 import com.github.retrooper.packetevents.protocol.entity.pose.EntityPose;
 import com.github.retrooper.packetevents.protocol.entity.type.EntityType;
 import com.github.retrooper.packetevents.protocol.particle.Particle;

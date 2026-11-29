@@ -13,7 +13,7 @@ import com.aetherpets.api.navigation.TargetProvider;
 import com.aetherpets.navigation.SpringLocomotion;
 import com.aetherpets.pet.ActivePetImpl;
 import com.aetherpets.runtime.OwnerStateBuffer;
-import com.aetherpets.util.FastTrig;
+import com.aether.common.math.FastTrig;
 import com.github.retrooper.packetevents.protocol.particle.Particle;
 import com.github.retrooper.packetevents.protocol.particle.type.ParticleTypes;
 import com.github.retrooper.packetevents.protocol.sound.Sound;

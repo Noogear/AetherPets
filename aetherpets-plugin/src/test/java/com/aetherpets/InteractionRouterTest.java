@@ -5,7 +5,7 @@ import com.aetherpets.api.interaction.InteractionType;
 import com.aetherpets.api.interaction.PetInteractionHandler;
 import com.aetherpets.interaction.InteractionRegistryImpl;
 import com.aetherpets.interaction.PacketInteractionRouter;
-import com.aetherpets.scheduler.SchedulerAdapter;
+import com.aether.runtime.scheduler.AetherScheduler;
 import com.github.retrooper.packetevents.protocol.player.InteractionHand;
 import com.github.retrooper.packetevents.wrapper.play.client.WrapperPlayClientInteractEntity;
 import org.junit.jupiter.api.Test;
@@ -21,7 +21,7 @@ class InteractionRouterTest {
     @Test
     void normalizesInteractionTypesAndDebouncesRapidDuplicates() {
         InteractionRegistryImpl registry = new InteractionRegistryImpl();
-        PacketInteractionRouter router = new PacketInteractionRouter(registry, new SchedulerAdapter(null), 150L);
+        PacketInteractionRouter router = new PacketInteractionRouter(registry, new AetherScheduler((org.bukkit.plugin.Plugin) java.lang.reflect.Proxy.newProxyInstance(org.bukkit.plugin.Plugin.class.getClassLoader(), new Class<?>[]{org.bukkit.plugin.Plugin.class}, (p, m, a) -> null)), 150L);
 
         assertEquals(InteractionType.LEFT_CLICK,
             PacketInteractionRouter.normalizeType(WrapperPlayClientInteractEntity.InteractAction.ATTACK, false));

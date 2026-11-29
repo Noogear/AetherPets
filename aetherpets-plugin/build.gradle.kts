@@ -5,16 +5,19 @@ plugins {
 dependencies {
     implementation(project(":aetherpets-api"))
 
-    implementation("com.aether:aether-config-core:2.0.0-SNAPSHOT")
-    implementation("com.aether:aether-config-yaml:2.0.0-SNAPSHOT")
-    implementation("com.aether:aether-config-paper:2.0.0-SNAPSHOT")
+    implementation(platform("com.aether:aether-bom:1.0.0-SNAPSHOT"))
+    implementation("com.aether:aether-config-core")
+    implementation("com.aether:aether-config-yaml")
+    implementation("com.aether:aether-config-paper")
+    implementation("com.aether:aether-common")
+    implementation("com.aether:aether-runtime")
+    implementation("com.aether:aether-database")
+    implementation("com.aether:aether-packet")
+    implementation("com.aether:aether-hook")
+    implementation("com.aether:aether-command")
 
     compileOnly("io.papermc.paper:paper-api:1.21.4-R0.1-SNAPSHOT")
     compileOnly("com.github.retrooper:packetevents-spigot:2.14.0")
-
-    implementation("com.zaxxer:HikariCP:6.2.1") {
-        exclude(group = "org.slf4j", module = "slf4j-api")
-    }
 
     testImplementation("io.papermc.paper:paper-api:1.21.4-R0.1-SNAPSHOT")
     testImplementation("com.github.retrooper:packetevents-spigot:2.14.0")
@@ -43,7 +46,7 @@ tasks.named<com.github.jengelman.gradle.plugins.shadow.tasks.ShadowJar>("shadowJ
         exclude(dependency("org.yaml:snakeyaml"))
     }
     relocate("com.zaxxer.hikari", "com.aetherpets.libs.hikari")
-    relocate("com.aether.config", "com.aetherpets.libs.config")
+    relocate("com.aether", "com.aetherpets.libs.aether")
 }
 
 tasks.named("assemble") {

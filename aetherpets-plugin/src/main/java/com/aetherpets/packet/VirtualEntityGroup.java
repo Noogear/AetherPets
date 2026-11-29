@@ -1,5 +1,9 @@
 package com.aetherpets.packet;
 
+import com.aether.packet.PacketDispatcher;
+
+import com.aether.packet.EntityIdAllocator;
+
 import com.aetherpets.api.math.Vec3;
 import com.aetherpets.config.MainConfig;
 import com.github.retrooper.packetevents.manager.server.ServerVersion;
@@ -77,7 +81,7 @@ public final class VirtualEntityGroup {
         this.schema = schema;
         this.dispatcher = dispatcher;
         this.primary = new VirtualEntity(
-            idAllocator.nextId(),
+            idAllocator.nextEntityId(),
             UUID.randomUUID(),
             primaryType,
             schema,
@@ -124,7 +128,7 @@ public final class VirtualEntityGroup {
 
         boolean newlyCreated = false;
         if (nametag == null) {
-            nametag = new VirtualEntity(idAllocator.nextId(), UUID.randomUUID(), EntityTypes.TEXT_DISPLAY, schema);
+            nametag = new VirtualEntity(idAllocator.nextEntityId(), UUID.randomUUID(), EntityTypes.TEXT_DISPLAY, schema);
             newlyCreated = true;
         }
 
@@ -160,7 +164,7 @@ public final class VirtualEntityGroup {
         boolean newlyCreated = false;
         if (hitbox == null) {
             hitbox = new VirtualEntity(
-                idAllocator.nextId(),
+                idAllocator.nextEntityId(),
                 UUID.randomUUID(),
                 EntityTypes.INTERACTION,
                 schema,

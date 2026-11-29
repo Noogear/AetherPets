@@ -14,7 +14,7 @@ import com.aetherpets.packet.MetadataSchemaRegistry;
 import com.aetherpets.packet.VirtualEntity;
 import com.aetherpets.permission.LuckPermsBridge;
 import com.aetherpets.permission.PermissionService;
-import com.aetherpets.util.FastTrig;
+import com.aether.common.math.FastTrig;
 import com.github.retrooper.packetevents.manager.server.ServerVersion;
 import com.github.retrooper.packetevents.protocol.entity.type.EntityTypes;
 import com.github.retrooper.packetevents.protocol.item.ItemStack;

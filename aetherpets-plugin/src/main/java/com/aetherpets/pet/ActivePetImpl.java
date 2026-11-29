@@ -245,8 +245,8 @@ public final class ActivePetImpl implements ActivePet {
 
     private static Vec3 findInitialSpawnPoint(World world, double ownerX, double targetY, double ownerZ, float yaw) {
         double yawRad = Math.toRadians(yaw);
-        double cos = com.aetherpets.util.FastTrig.cos(yawRad);
-        double sin = com.aetherpets.util.FastTrig.sin(yawRad);
+        double cos = com.aether.common.math.FastTrig.cos(yawRad);
+        double sin = com.aether.common.math.FastTrig.sin(yawRad);
         int by = (int) Math.floor(targetY);
 
         double rightX = ownerX - cos * 1.4;

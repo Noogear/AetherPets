@@ -1,7 +1,7 @@
 package com.aetherpets;
 
 import com.aetherpets.api.pet.UserPetData;
-import com.aetherpets.runtime.BackgroundIoExecutor;
+import com.aether.runtime.executor.BackgroundIoExecutor;
 import com.aetherpets.storage.YamlUserStorage;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -15,8 +15,8 @@ class YamlUserStorageTest {
 
     @Test
     void savesAndLoadsUserPetData(@TempDir Path tempDir) {
-        BackgroundIoExecutor io = new BackgroundIoExecutor();
-        YamlUserStorage storage = new YamlUserStorage(tempDir.toFile(), io.executor());
+        BackgroundIoExecutor io = new BackgroundIoExecutor("AetherPets-IO");
+        YamlUserStorage storage = new YamlUserStorage(tempDir.toFile(), io);
         try {
             storage.init().join();
             UUID uuid = UUID.randomUUID();
@@ -43,7 +43,7 @@ class YamlUserStorageTest {
             assertTrue(reloaded.randomOnRespawn());
         } finally {
             storage.close();
-            io.shutdown(2L);
+            io.shutdownAndAwait(2_000L);
         }
     }
 }

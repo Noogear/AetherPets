@@ -1,6 +1,8 @@
 package com.aetherpets.skin;
 
-import com.aetherpets.runtime.BackgroundIoExecutor;
+import com.aether.hook.skin.SkinsRestorerBridge;
+
+import com.aether.runtime.executor.BackgroundIoExecutor;
 import com.destroystokyo.paper.profile.PlayerProfile;
 import com.destroystokyo.paper.profile.ProfileProperty;
 import com.github.retrooper.packetevents.PacketEvents;
@@ -77,7 +79,7 @@ public final class SkinService {
         }
 
         // 3. Fall back to SkinsRestorer storage cache (fixes offline servers)
-        Optional<ResolvedSkin> srSkin = skinsRestorerBridge.getPlayerSkin(uuid, owner.getName());
+        Optional<ResolvedSkin> srSkin = skinsRestorerBridge.getPlayerSkin(uuid, owner.getName()).map(p -> new ResolvedSkin(p.value(), p.signature()));
         srSkin.ifPresent(resolved -> putMirrorCache(uuid, resolved));
         return srSkin;
     }
@@ -106,7 +108,7 @@ public final class SkinService {
             }
 
             String lookupInput = stripPrefix(identifier.trim());
-            Optional<ResolvedSkin> srSkin = skinsRestorerBridge.findOrCreateSkin(lookupInput);
+            Optional<ResolvedSkin> srSkin = skinsRestorerBridge.findOrCreateSkin(lookupInput).map(p -> new ResolvedSkin(p.value(), p.signature()));
             if (srSkin.isPresent()) {
                 putNamedCache(key, srSkin.get());
                 return srSkin;

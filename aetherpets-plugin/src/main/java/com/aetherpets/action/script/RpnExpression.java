@@ -1,6 +1,6 @@
 package com.aetherpets.action.script;
 
-import com.aetherpets.util.FastTrig;
+import com.aether.common.math.FastTrig;
 
 import java.util.ArrayDeque;
 import java.util.ArrayList;

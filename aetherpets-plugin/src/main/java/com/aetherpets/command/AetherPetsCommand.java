@@ -16,7 +16,7 @@ import com.aetherpets.permission.PermissionService;
 import com.aetherpets.pet.PetManagerImpl;
 import com.aetherpets.runtime.AetherPetsRuntime;
 import com.aetherpets.runtime.PetEventLoopGroup;
-import com.aetherpets.scheduler.SchedulerAdapter;
+import com.aether.runtime.scheduler.AetherScheduler;
 import com.aetherpets.tracker.SpatialViewerTracker;
 import com.github.retrooper.packetevents.protocol.entity.type.EntityType;
 import com.github.retrooper.packetevents.protocol.entity.type.EntityTypes;
@@ -45,7 +45,7 @@ public final class AetherPetsCommand {
     private final MessageService messages;
     private final SpatialViewerTracker viewerTracker;
     private final PacketInteractionRouter interactionRouter;
-    private final SchedulerAdapter scheduler;
+    private final AetherScheduler scheduler;
 
     public AetherPetsCommand(AetherPetsRuntime runtime) {
         this.runtime = runtime;

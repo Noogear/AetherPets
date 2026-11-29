@@ -1,113 +1,94 @@
 package com.aetherpets.storage;
 
+import com.aether.database.AetherDatabase;
+import com.aether.database.DatabaseConfig;
+import com.aether.database.DatabaseType;
 import com.aetherpets.api.pet.UserPetData;
 import com.aetherpets.config.MainConfig;
-import com.zaxxer.hikari.HikariConfig;
-import com.zaxxer.hikari.HikariDataSource;
 
 import java.io.File;
-import java.sql.*;
+import java.sql.Connection;
+import java.sql.PreparedStatement;
+import java.sql.ResultSet;
+import java.sql.SQLException;
+import java.sql.Statement;
+import java.sql.Types;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Objects;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
-import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executor;
 
 /**
- * Asynchronous SQL persistence running on the shared {@code BackgroundIoExecutor}:
- * <ul>
- *     <li>SQLITE: single writer connection with WAL mode ({@code journal_mode=WAL; synchronous=NORMAL}).</li>
- *     <li>MYSQL / MARIADB: HikariCP connection pool with batched writes and sanitized table prefix.</li>
- * </ul>
+ * Asynchronous SQL persistence backed by {@link AetherDatabase}.
  */
 public final class SqlUserStorage implements UserStorage {
 
-    private final File dataFolder;
-    private final MainConfig.DatabaseSettings settings;
+    private final AetherDatabase database;
     private final String tableName;
     private final boolean isSqlite;
-    private final ExecutorService ioExecutor;
-
-    private Connection sqliteConnection;
-    private HikariDataSource hikariDataSource;
+    private final Executor ioExecutor;
 
     public SqlUserStorage(
         File dataFolder,
         MainConfig.DatabaseSettings settings,
-        ExecutorService ioExecutor
+        Executor ioExecutor
     ) {
-        this.dataFolder = dataFolder;
-        this.settings = settings;
-        this.isSqlite = settings.type() == MainConfig.DatabaseType.SQLITE;
-        this.tableName = sanitizePrefix(settings.prefix()) + "users";
+        DatabaseType type = switch (settings.type()) {
+            case SQLITE -> DatabaseType.SQLITE;
+            case MYSQL -> DatabaseType.MYSQL;
+            case MARIADB -> DatabaseType.MARIADB;
+            default -> DatabaseType.SQLITE;
+        };
+        this.isSqlite = type == DatabaseType.SQLITE;
+        String prefix = (settings.prefix() == null || settings.prefix().isBlank()) ? "aetherpets_" : settings.prefix();
+        String extraParams = isSqlite
+            ? null
+            : "useSSL=" + settings.useSsl()
+                + "&allowPublicKeyRetrieval=" + settings.allowPublicKeyRetrieval()
+                + "&rewriteBatchedStatements=true&characterEncoding=utf8";
+
+        DatabaseConfig libConfig = new DatabaseConfig(
+            type,
+            "aetherpets.db",
+            settings.host(),
+            settings.port(),
+            settings.database(),
+            settings.username(),
+            settings.password(),
+            prefix,
+            Math.max(2, settings.maxPoolSize()),
+            10_000L,
+            extraParams
+        );
+        this.database = new AetherDatabase(dataFolder.toPath(), libConfig, "AetherPetsPool");
+        this.tableName = database.table("users");
         this.ioExecutor = Objects.requireNonNull(ioExecutor, "ioExecutor");
     }
 
     @Override
     public CompletableFuture<Void> init() {
-        if (isSqlite) {
-            return CompletableFuture.runAsync(() -> {
-                try {
-                    Class.forName("org.sqlite.JDBC");
-                    if (!dataFolder.exists()) {
-                        dataFolder.mkdirs();
-                    }
-                    File dbFile = new File(dataFolder, "aetherpets.db");
-                    this.sqliteConnection = DriverManager.getConnection("jdbc:sqlite:" + dbFile.getAbsolutePath());
-                    try (Statement st = sqliteConnection.createStatement()) {
-                        st.execute("PRAGMA journal_mode=WAL;");
-                        st.execute("PRAGMA synchronous=NORMAL;");
-                        st.execute("PRAGMA busy_timeout=5000;");
+        return CompletableFuture.runAsync(() -> {
+            try {
+                database.initialize();
+                database.execute(conn -> {
+                    try (Statement st = conn.createStatement()) {
                         st.execute(createTableSql());
                         migrateSchemaQuietly(st);
                     }
-                } catch (Exception ex) {
-                    throw new IllegalStateException("初始化 SQLite 存储失败", ex);
-                }
-            }, ioExecutor);
-        }
-
-        HikariConfig hc = new HikariConfig();
-        String scheme = settings.type() == MainConfig.DatabaseType.MARIADB ? "mariadb" : "mysql";
-        hc.setJdbcUrl("jdbc:" + scheme + "://" + settings.host() + ":" + settings.port() + "/" + settings.database()
-            + "?useSSL=" + settings.useSsl()
-            + "&allowPublicKeyRetrieval=" + settings.allowPublicKeyRetrieval()
-            + "&rewriteBatchedStatements=true"
-            + "&characterEncoding=utf8");
-        hc.setUsername(settings.username());
-        hc.setPassword(settings.password());
-        hc.setMaximumPoolSize(Math.max(2, settings.maxPoolSize()));
-        hc.setPoolName("AetherPetsPool");
-        this.hikariDataSource = new HikariDataSource(hc);
-
-        return CompletableFuture.runAsync(() -> {
-            try (Connection conn = hikariDataSource.getConnection();
-                 Statement st = conn.createStatement()) {
-                st.execute(createTableSql());
-                migrateSchemaQuietly(st);
+                });
             } catch (SQLException ex) {
-                throw new IllegalStateException("初始化 SQL 表结构失败", ex);
+                throw new IllegalStateException("初始化 SQL 存储失败", ex);
             }
         }, ioExecutor);
     }
 
     @Override
     public CompletableFuture<UserPetData> load(UUID uuid, String defaultPetId) {
-        return CompletableFuture.supplyAsync(() -> {
-            String sql = "SELECT username, selected_pet, enabled, nickname, nickname_visible, random_on_respawn, custom_equipment FROM "
-                + tableName + " WHERE uuid = ?";
-            try {
-                if (isSqlite) {
-                    return executeLoad(sqliteConnection, sql, uuid, defaultPetId);
-                }
-                try (Connection conn = hikariDataSource.getConnection()) {
-                    return executeLoad(conn, sql, uuid, defaultPetId);
-                }
-            } catch (SQLException ex) {
-                throw new IllegalStateException("读取玩家宠物数据失败: " + uuid, ex);
-            }
-        }, ioExecutor);
+        String sql = "SELECT username, selected_pet, enabled, nickname, nickname_visible, random_on_respawn, custom_equipment FROM "
+            + tableName + " WHERE uuid = ?";
+        return database.queryAsync(ioExecutor, conn -> executeLoad(conn, sql, uuid, defaultPetId));
     }
 
     @Override
@@ -147,19 +128,9 @@ public final class SqlUserStorage implements UserStorage {
         final boolean randomOnRespawn = data.randomOnRespawn();
         final String encodedEquipment = encodeEquipment(data.customEquipment());
 
-        return CompletableFuture.runAsync(() -> {
-            try {
-                if (isSqlite) {
-                    executeSave(sqliteConnection, sql, uuidStr, username, selectedPet, enabled, nickname, nicknameVisible, randomOnRespawn, encodedEquipment);
-                } else {
-                    try (Connection conn = hikariDataSource.getConnection()) {
-                        executeSave(conn, sql, uuidStr, username, selectedPet, enabled, nickname, nicknameVisible, randomOnRespawn, encodedEquipment);
-                    }
-                }
-            } catch (SQLException ex) {
-                throw new IllegalStateException("保存玩家宠物数据失败: " + uuidStr, ex);
-            }
-        }, ioExecutor);
+        return database.executeAsync(ioExecutor, conn ->
+            executeSave(conn, sql, uuidStr, username, selectedPet, enabled, nickname, nicknameVisible, randomOnRespawn, encodedEquipment)
+        );
     }
 
     private UserPetData executeLoad(Connection conn, String sql, UUID uuid, String defaultPetId) throws SQLException {
@@ -268,23 +239,8 @@ public final class SqlUserStorage implements UserStorage {
             """.formatted(tableName);
     }
 
-    private static String sanitizePrefix(String prefix) {
-        if (prefix == null || prefix.isBlank()) {
-            return "aetherpets_";
-        }
-        return prefix.replaceAll("[^a-zA-Z0-9_]", "");
-    }
-
     @Override
     public void close() {
-        if (sqliteConnection != null) {
-            try {
-                sqliteConnection.close();
-            } catch (SQLException ignored) {
-            }
-        }
-        if (hikariDataSource != null) {
-            hikariDataSource.close();
-        }
+        database.close();
     }
 }

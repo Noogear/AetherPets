@@ -5,7 +5,7 @@ import com.aetherpets.api.interaction.InteractionContext;
 import com.aetherpets.api.interaction.InteractionType;
 import com.aetherpets.api.math.Vec3;
 import com.aetherpets.api.pet.ActivePet;
-import com.aetherpets.scheduler.SchedulerAdapter;
+import com.aether.runtime.scheduler.AetherScheduler;
 import com.github.retrooper.packetevents.event.PacketListenerAbstract;
 import com.github.retrooper.packetevents.event.PacketListenerPriority;
 import com.github.retrooper.packetevents.event.PacketReceiveEvent;
@@ -31,13 +31,13 @@ public final class PacketInteractionRouter extends PacketListenerAbstract {
     private final ConcurrentHashMap<Integer, ActivePet> entityLookup = new ConcurrentHashMap<>();
     private final ConcurrentHashMap<DebounceKey, Long> debounceMap = new ConcurrentHashMap<>();
     private final InteractionRegistryImpl registry;
-    private final SchedulerAdapter scheduler;
+    private final AetherScheduler scheduler;
     private final AtomicLong debounceWindowMs;
     private volatile @Nullable BiConsumer<UUID, Integer> ownerPulseSink;
 
     public PacketInteractionRouter(
         InteractionRegistryImpl registry,
-        SchedulerAdapter scheduler,
+        AetherScheduler scheduler,
         long debounceWindowMs
     ) {
         super(PacketListenerPriority.NORMAL);

@@ -2,7 +2,7 @@ package com.aetherpets;
 
 import com.aetherpets.api.pet.UserPetData;
 import com.aetherpets.config.MainConfig;
-import com.aetherpets.runtime.BackgroundIoExecutor;
+import com.aether.runtime.executor.BackgroundIoExecutor;
 import com.aetherpets.storage.SqlUserStorage;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -30,8 +30,8 @@ class SqlUserStorageTest {
             4,
             1200L
         );
-        BackgroundIoExecutor io = new BackgroundIoExecutor();
-        SqlUserStorage storage = new SqlUserStorage(tempDir.toFile(), settings, io.executor());
+        BackgroundIoExecutor io = new BackgroundIoExecutor("AetherPets-IO");
+        SqlUserStorage storage = new SqlUserStorage(tempDir.toFile(), settings, io);
         try {
             storage.init().join();
             assertTrue(Files.exists(tempDir.resolve("aetherpets.db")));
@@ -58,7 +58,7 @@ class SqlUserStorageTest {
             assertTrue(reloaded.randomOnRespawn());
         } finally {
             storage.close();
-            io.shutdown(2L);
+            io.shutdownAndAwait(2_000L);
         }
     }
 }

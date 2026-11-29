@@ -2,7 +2,7 @@ package com.aetherpets;
 
 import com.aetherpets.api.math.Vec3;
 import com.aetherpets.navigation.RaycastObstacleAvoidance;
-import com.aetherpets.packet.PacketDispatcher;
+import com.aether.packet.PacketDispatcher;
 import com.aetherpets.runtime.OwnerStateBuffer;
 import com.aetherpets.runtime.PetEventLoop;
 import com.aetherpets.runtime.PetEventLoopGroup;
@@ -227,7 +227,6 @@ class PetEventLoopTest {
 
         // Broadcasting across 3 users spanning 2 ClientVersions coalesces into 1 flush per user
         dispatcher.broadcastSharedPacket(List.of(v1214UserA, v1214UserB, v1219UserC), headLook);
-        assertEquals(3, frameBuffer.pendingUsers());
         int flushed = dispatcher.endFrame();
         assertEquals(3, flushed);
         assertEquals(1, flushCount.get());

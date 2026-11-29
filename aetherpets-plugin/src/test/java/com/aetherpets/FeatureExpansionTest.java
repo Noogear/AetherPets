@@ -21,16 +21,16 @@ import com.aetherpets.appearance.EntityCapabilities;
 import com.aetherpets.appearance.MobAppearance;
 import com.aetherpets.config.MainConfig;
 import com.aetherpets.config.PluginConfig;
-import com.aetherpets.packet.EntityIdAllocator;
+import com.aether.packet.EntityIdAllocator;
 import com.aetherpets.packet.MetadataSchemaRegistry;
-import com.aetherpets.packet.PacketDispatcher;
+import com.aether.packet.PacketDispatcher;
 import com.aetherpets.packet.VirtualEntityGroup;
 import com.aetherpets.reaction.OwnerGestureDetector;
 import com.aetherpets.reaction.OwnerReactionController;
-import com.aetherpets.runtime.BackgroundIoExecutor;
+import com.aether.runtime.executor.BackgroundIoExecutor;
 import com.aetherpets.runtime.OwnerStateBuffer;
 import com.aetherpets.skin.SkinService;
-import com.aetherpets.skin.SkinsRestorerBridge;
+import com.aether.hook.skin.SkinsRestorerBridge;
 import com.aetherpets.storage.SqlUserStorage;
 import com.github.retrooper.packetevents.manager.server.ServerVersion;
 import com.github.retrooper.packetevents.protocol.entity.type.EntityType;
@@ -61,7 +61,7 @@ class FeatureExpansionTest {
 
     @Test
     void pillar1SkinServiceDegradesGracefullyWithoutSkinsRestorerAndSupportsNamedSkins() {
-        BackgroundIoExecutor io = new BackgroundIoExecutor();
+        BackgroundIoExecutor io = new BackgroundIoExecutor("AetherPets-IO");
         try {
             SkinsRestorerBridge bridge = new SkinsRestorerBridge();
             assertFalse(bridge.isAvailable());
@@ -73,7 +73,7 @@ class FeatureExpansionTest {
 
             assertInstanceOf(SkinSpec.Named.class, SkinSpec.named("name:Notch"));
         } finally {
-            io.shutdown(2L);
+            io.shutdownAndAwait(2_000L);
         }
     }
 
@@ -91,12 +91,12 @@ class FeatureExpansionTest {
             EntityCapabilities.resolveTargetSlot(EntityTypes.ITEM_DISPLAY, Material.AMETHYST_SHARD));
         assertTrue(EntityCapabilities.resolveTargetSlot(EntityTypes.BEE, Material.DIAMOND_SWORD).isEmpty());
 
-        BackgroundIoExecutor io = new BackgroundIoExecutor();
+        BackgroundIoExecutor io = new BackgroundIoExecutor("AetherPets-IO");
         MainConfig.DatabaseSettings settings = new MainConfig.DatabaseSettings(
             MainConfig.DatabaseType.SQLITE, "localhost", 3306, "aetherpets", "root", "",
             "aetherpets_", false, true, 4, 1200L
         );
-        SqlUserStorage storage = new SqlUserStorage(tempDir.toFile(), settings, io.executor());
+        SqlUserStorage storage = new SqlUserStorage(tempDir.toFile(), settings, io);
         try {
             storage.init().join();
             UUID uuid = UUID.randomUUID();
@@ -110,7 +110,7 @@ class FeatureExpansionTest {
             assertEquals("HELMET_BASE64_PAYLOAD", reloaded.customEquipment("HELMET"));
         } finally {
             storage.close();
-            io.shutdown(2L);
+            io.shutdownAndAwait(2_000L);
         }
     }
 
