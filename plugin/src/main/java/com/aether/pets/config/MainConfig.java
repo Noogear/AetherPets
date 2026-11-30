@@ -5,7 +5,6 @@ import com.aether.config.common.DatabaseConfigSection;
 import com.aether.config.annotation.Comment;
 import com.aether.config.annotation.Default;
 import com.aether.config.annotation.Header;
-import com.aether.config.annotation.Key;
 import com.aether.config.annotation.NonBlank;
 import com.aether.config.annotation.PostLoad;
 import com.aether.config.annotation.Range;
@@ -124,31 +123,26 @@ public record MainConfig(
 
 
     public static final class GeneralSettings {
-        @Key("default-pet")
         @Comment("新玩家首次进服默认选中的宠物模板 ID")
         @NonBlank
         @Default("allay")
         private String defaultPet = "allay";
 
-        @Key("default-scale")
         @Comment("宠物模板未单独指定 scale 时的全局默认缩放倍率")
         @Range(min = 0.05, max = 10.0, clamp = true)
         @Default("0.65")
         private double defaultScale = 0.65;
 
-        @Key("default-height-offset")
         @Comment("宠物模板未单独指定高度偏移时的默认 Y 轴额外偏移")
         @Range(min = -5.0, max = 5.0, clamp = true)
         @Default("0.0")
         private double defaultHeightOffset = 0.0;
 
-        @Key("max-nickname-length")
         @Comment("宠物自定义昵称最大字符长度（不含格式化标签，防止恶意超长文本）")
         @Range(min = 1, max = 128, clamp = true)
         @Default("32")
         private int maxNicknameLength = 32;
 
-        @Key("world-blacklist")
         @Comment("禁止宠物出现的世界名称列表（忽略大小写）")
         private List<String> worldBlacklist = List.of("blacklisted_world");
 
@@ -193,64 +187,53 @@ public record MainConfig(
     }
 
     public static final class MovementSettings {
-        @Key("follow-mode")
         @Comment("跟随模式: COMFORT_HOVER（推荐，舒适半径内原地悬停并面向主人，转视角绝不乱跑）/ SHOULDER_FOLLOW（肩侧伴飞，静止转视角时锁定位置）")
         @Default("COMFORT_HOVER")
         private FollowMode followMode = FollowMode.COMFORT_HOVER;
 
-        @Key("comfort-radius")
         @Comment("COMFORT_HOVER 模式下的舒适悬停外半径（格；主人移动超出此距离时才温柔跟上）")
         @Range(min = 1.0, max = 8.0, clamp = true)
         @Default("2.2")
         private double comfortRadius = 2.2;
 
-        @Key("stop-radius")
         @Comment("COMFORT_HOVER 模式下的追随停靠目标半径（格；需小于等于 comfort-radius）")
         @Range(min = 0.8, max = 6.0, clamp = true)
         @Default("1.5")
         private double stopRadius = 1.5;
 
-        @Key("shoulder-offset")
         @Comment("SHOULDER_FOLLOW 模式下的默认肩部偏移（x=右肩横向，y=相对眼高垂直偏移，z=前后偏移，负数为身后）")
         private Vec3 shoulderOffset = new Vec3(0.9, 0.35, -0.75);
 
-        @Key("max-speed")
         @Comment("浮空移动最大速度（格/秒）")
         @Range(min = 1.0, max = 40.0, clamp = true)
         @Default("11.0")
         private double maxSpeed = 11.0;
 
-        @Key("spring-stiffness")
         @Comment("临界阻尼弹簧刚度（越大跟随越紧致）")
         @Range(min = 1.0, max = 100.0, clamp = true)
         @Default("26.0")
         private double springStiffness = 26.0;
 
-        @Key("spring-damping")
         @Comment("临界阻尼系数（抑制过冲与来回晃动）")
         @Range(min = 0.5, max = 50.0, clamp = true)
         @Default("9.8")
         private double springDamping = 9.8;
 
-        @Key("bobbing-amplitude")
         @Comment("浮空上下呼吸起伏振幅（格，仅作用于渲染层，不漂移物理坐标）")
         @Range(min = 0.0, max = 1.5, clamp = true)
         @Default("0.14")
         private double bobbingAmplitude = 0.14;
 
-        @Key("bobbing-frequency")
         @Comment("浮空呼吸起伏频率（弧度/tick）")
         @Range(min = 0.01, max = 1.0, clamp = true)
         @Default("0.12")
         private double bobbingFrequency = 0.12;
 
-        @Key("avoidance-strength")
         @Comment("3D 轻量避障排斥力强度（防止贴墙、地面和天花板穿模）")
         @Range(min = 0.0, max = 50.0, clamp = true)
         @Default("16.0")
         private double avoidanceStrength = 16.0;
 
-        @Key("teleport-distance")
         @Comment("与主人距离超过该值时触发安全螺旋瞬移（格）")
         @Range(min = 6.0, max = 128.0, clamp = true)
         @Default("24.0")
@@ -317,49 +300,41 @@ public record MainConfig(
     }
 
     public record PerformanceSettings(
-        @Key("view-distance")
         @Comment("统一视野可见距离（格，进入该范围才通过发包生成宠物）")
         @Range(min = 4.0, max = 128.0, clamp = true)
         @Default("36.0")
         double viewDistance,
 
-        @Key("viewer-refresh-interval-ticks")
         @Comment("视野差分检测周期（单位：tick；结合空间网格拓扑版本号缓存，静止时几乎零开销）")
         @Range(min = 1, max = 200, clamp = true)
         @Default("10")
         int viewerRefreshIntervalTicks,
 
-        @Key("lod-idle-interval-ticks")
         @Comment("主人静止且无动作时的降频同步间隔（单位：tick；设为 1 保持 20Hz 呼吸起伏丝滑无顿挫，不呼吸时底层发包器会自动零发包）")
         @Range(min = 1, max = 20, clamp = true)
         @Default("1")
         int lodIdleIntervalTicks,
 
-        @Key("move-epsilon")
         @Comment("位移静默阈值（格，低于该位移且无旋转变化时不发移动包）")
         @Range(min = 0.0001, max = 0.1, clamp = true)
         @Default("0.002")
         double moveEpsilon,
 
-        @Key("rotation-epsilon")
         @Comment("角度静默阈值（度，低于该角度变化时不发转向包）")
         @Range(min = 0.1, max = 15.0, clamp = true)
         @Default("1.0")
         float rotationEpsilon,
 
-        @Key("force-teleport-interval-ticks")
         @Comment("周期性绝对坐标纠偏间隔（单位：tick，防止相对移动定点小数累积误差）")
         @Range(min = 10, max = 400, clamp = true)
         @Default("40")
         int forceTeleportIntervalTicks,
 
-        @Key("worker-threads")
         @Comment("专用异步分片模拟循环线程数（0 = 自动按 CPU 核心数分配 1~4 线程，也可手动固定 1~8）")
         @Range(min = 0, max = 8, clamp = true)
         @Default("0")
         int workerThreads,
 
-        @Key("snapshot-interval-ticks")
         @Comment("主人状态与局部避障掩码采样间隔（单位：tick，1 = 每 tick 采样最顺滑，2 = 减半主线程采样开销）")
         @Range(min = 1, max = 10, clamp = true)
         @Default("1")
@@ -381,43 +356,35 @@ public record MainConfig(
     }
 
     public record InteractionSettings(
-        @Key("hitbox-mode")
         @Comment("碰撞箱模式: INTERACTION_ENTITY（推荐，独立隐形发包交互盒）/ NATIVE（主实体原生碰撞）/ NONE（完全穿透）")
         @Default("INTERACTION_ENTITY")
         HitboxMode hitboxMode,
 
-        @Key("default-hitbox-width")
         @Range(min = 0.2, max = 4.0, clamp = true)
         @Default("0.8")
         float defaultHitboxWidth,
 
-        @Key("default-hitbox-height")
         @Range(min = 0.2, max = 4.0, clamp = true)
         @Default("0.9")
         float defaultHitboxHeight,
 
-        @Key("debounce-ms")
         @Comment("同玩家同实体交互包防抖窗口（毫秒，自动合并右键触发的 INTERACT 与 INTERACT_AT）")
         @Range(min = 0, max = 2000, clamp = true)
         @Default("150")
         long debounceMs,
 
-        @Key("sneak-right-click-menu")
         @Comment("是否允许主人潜行右键宠物快捷打开管理菜单")
         @Default("true")
         boolean sneakRightClickMenu,
 
-        @Key("equip-enabled")
         @Comment("是否允许主人手持可穿戴装备/物品右键宠物为其换装（手持剪刀右键可卸下全部穿戴）")
         @Default("true")
         boolean equipEnabled,
 
-        @Key("equip-mode")
         @Comment("右键穿戴模式: COSMETIC（纯外观投影，不消耗背包物品）/ PHYSICAL（真实消耗背包物品并在卸下时返还）")
         @Default("COSMETIC")
         EquipMode equipMode,
 
-        @Key("equip-require-sneak")
         @Comment("是否要求潜行（Shift+右键）携带物品时才为宠物换装（避免普通手持物品右键抚摸时误换装；空手潜行右键仍会打开菜单）")
         @Default("true")
         boolean equipRequireSneak
@@ -433,17 +400,14 @@ public record MainConfig(
     }
 
     public record PermissionSettings(
-        @Key("use-luckperms")
         @Comment("是否优先接入 LuckPerms CachedPermissionData 进行 O(1) 内存权限查询（未安装时自动回退 Bukkit）")
         @Default("true")
-        boolean useLuckPerms,
+        boolean useLuckperms,
 
-        @Key("cache-unlocked-pets")
         @Comment("是否开启玩家已解锁宠物列表缓存（大幅消除打开菜单或 Tab 补全时的全量遍历开销）")
         @Default("true")
         boolean cacheUnlockedPets,
 
-        @Key("fallback-cache-ttl-ms")
         @Comment("回退 Bukkit 模式下的解锁列表短效缓存过期时间（毫秒；LuckPerms 模式下由事件实时自动失效）")
         @Range(min = 0, max = 60000, clamp = true)
         @Default("5000")
@@ -461,17 +425,14 @@ public record MainConfig(
         @Default("VERTICAL")
         private BillboardMode billboard = BillboardMode.VERTICAL;
 
-        @Key("line-width")
         @Range(min = 40, max = 512, clamp = true)
         @Default("200")
         private int lineWidth = 200;
 
-        @Key("background-color")
         @Comment("背景颜色（支持 #AARRGGBB、#RRGGBB、'transparent' 或 'default'）")
         @Default("transparent")
         private String backgroundColor = "transparent";
 
-        @Key("text-opacity")
         @Range(min = -128, max = 127, clamp = true)
         @Default("-1")
         private byte textOpacity = -1;
@@ -479,23 +440,19 @@ public record MainConfig(
         @Default("true")
         private boolean shadow = true;
 
-        @Key("see-through")
         @Default("false")
         private boolean seeThrough = false;
 
-        @Key("scale-bonus")
         @Comment("名牌相对宠物缩放倍率的额外增量")
         @Range(min = 0.0, max = 3.0, clamp = true)
         @Default("0.25")
         private float scaleBonus = 0.25f;
 
-        @Key("y-offset")
         @Comment("常规实体名牌相对乘骑点的垂直偏移")
         @Range(min = -2.0, max = 4.0, clamp = true)
         @Default("0.25")
         private float yOffset = 0.25f;
 
-        @Key("marker-y-offset")
         @Comment("Marker 盔甲架名牌的垂直偏移")
         @Range(min = -2.0, max = 4.0, clamp = true)
         @Default("0.65")
@@ -558,56 +515,45 @@ public record MainConfig(
         @Default("<gradient:#38bdf8:#c084fc>AetherPets</gradient> <dark_gray>|</dark_gray> <gray>宠物菜单")
         private String title = "<gradient:#38bdf8:#c084fc>AetherPets</gradient> <dark_gray>|</dark_gray> <gray>宠物菜单";
 
-        @Key("selected-suffix")
         @Default(" <green>✔</green>")
         private String selectedSuffix = " <green>✔</green>";
 
-        @Key("selected-lore")
         private List<String> selectedLore = List.of("<green>▶ 当前已启用此宠物");
 
-        @Key("available-lore")
         private List<String> availableLore = List.of("<gray>▶ 点击召唤此宠物");
 
         private GuiButtonItem border = GuiButtonItem.of(Material.GRAY_STAINED_GLASS_PANE, " ", List.of());
 
-        @Key("no-pets")
         private GuiButtonItem noPets = GuiButtonItem.of(Material.BARRIER, "<red>暂无已解锁的宠物", List.of("<gray>请联系管理员获取对应权限"));
 
-        @Key("previous-page")
         private GuiButtonItem previousPage = GuiButtonItem.of(Material.ARROW, "<yellow>◀ 上一页", List.of());
 
-        @Key("next-page")
         private GuiButtonItem nextPage = GuiButtonItem.of(Material.ARROW, "<yellow>下一页 ▶", List.of());
 
-        @Key("toggle-enabled")
         private GuiButtonItem toggleEnabled = GuiButtonItem.of(
             Material.LIME_DYE,
             "<green>宠物状态: 已开启",
             List.of("<gray>点击临时隐藏当前宠物")
         );
 
-        @Key("toggle-disabled")
         private GuiButtonItem toggleDisabled = GuiButtonItem.of(
             Material.RED_DYE,
             "<red>宠物状态: 已隐藏",
             List.of("<gray>点击重新召唤当前宠物")
         );
 
-        @Key("random-enabled")
         private GuiButtonItem randomEnabled = GuiButtonItem.of(
             Material.CONDUIT,
             "<aqua>复活随机宠物: <green>开启</green>",
             List.of("<gray>每次复活时将从已解锁宠物中随机切换", "<yellow>点击关闭")
         );
 
-        @Key("random-disabled")
         private GuiButtonItem randomDisabled = GuiButtonItem.of(
             Material.CONDUIT,
             "<gray>复活随机宠物: <red>关闭</red>",
             List.of("<gray>每次复活时将保持当前宠物", "<yellow>点击开启")
         );
 
-        @Key("nickname-button")
         private GuiButtonItem nicknameButton = GuiButtonItem.of(
             Material.NAME_TAG,
             "<gold>宠物昵称: <white>{nickname}</white>",

@@ -1,4 +1,4 @@
-# AetherPets 菜单配置 (pets) - Aether 声明式 YAML 格式
+# 浮空宠物选择与管理菜单：切换宠物、随机外观、开关显示与自定义昵称
 title: <gradient:#38bdf8:#c084fc>AetherPets</gradient> <dark_gray>» <white>宠物仓库
 title-update: 0
 options:

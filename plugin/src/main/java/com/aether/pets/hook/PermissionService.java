@@ -36,7 +36,7 @@ public final class PermissionService {
     }
 
     public boolean isLuckPermsActive() {
-        return settingsSupplier.get().useLuckPerms()
+        return settingsSupplier.get().useLuckperms()
             && luckPermsBridge != null
             && luckPermsBridge.isAvailable();
     }

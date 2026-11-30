@@ -145,7 +145,7 @@ public final class AetherPetsRuntime implements AetherPetsAPI.Provider {
         }
 
         this.petManager = new PetManagerImpl(this);
-        this.luckPermsBridge = pluginConfig.permissions().useLuckPerms()
+        this.luckPermsBridge = pluginConfig.permissions().useLuckperms()
             ? new LuckPermsBridge(
                 plugin,
                 plugin.getSLF4JLogger(),

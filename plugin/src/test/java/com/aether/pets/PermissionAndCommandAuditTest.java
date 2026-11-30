@@ -54,7 +54,7 @@ class PermissionAndCommandAuditTest {
     void permissionServiceCachesUnlockedPetsAndHonorsConfigToggles(@TempDir Path tempDir) throws Exception {
         ConfigManager cm = PluginConfig.createConfigManager();
         PluginConfig cfg = new PluginConfig(cm, tempDir, CLASSPATH_RESOURCES, d -> {}, msg -> {});
-        assertTrue(cfg.permissions().useLuckPerms());
+        assertTrue(cfg.permissions().useLuckperms());
         assertTrue(cfg.permissions().cacheUnlockedPets());
         assertEquals(5000L, cfg.permissions().fallbackCacheTtlMs());
 
