@@ -5,6 +5,8 @@
 #   动作脚本与触发规则请查看 actions/triggers.yml 及 actions/  #
 ############################################################
 
+locale: 'zh_CN'
+
 database:
   # 存储后端类型: YAML / SQLITE / MYSQL / MARIADB
   type: YAML
@@ -13,7 +15,7 @@ database:
   database: 'aetherpets'
   username: 'root'
   password: 'password'
-  prefix: 'aetherpets_'
+  table-prefix: 'aetherpets_'
   use-ssl: false
   allow-public-key-retrieval: true
   max-pool-size: 8
