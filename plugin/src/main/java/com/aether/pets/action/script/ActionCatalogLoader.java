@@ -7,7 +7,7 @@ import com.aether.config.diagnostic.DiagnosticCategory;
 import com.aether.config.node.SourceSpan;
 import com.aether.config.view.ConfigSection;
 import com.aether.pets.appearance.AppearanceRegistryImpl;
-import com.aether.pets.packet.MetadataSchemaRegistry;
+import com.aether.packet.MetadataSchemaRegistry;
 import com.github.retrooper.packetevents.protocol.entity.type.EntityType;
 import org.bukkit.Material;
 

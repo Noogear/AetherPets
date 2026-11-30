@@ -1,5 +1,8 @@
 package com.aether.pets.packet;
 
+import com.aether.packet.MetadataSchemaRegistry;
+import com.aether.packet.VirtualEntity;
+
 import com.aether.packet.PacketDispatcher;
 
 import com.aether.packet.EntityIdAllocator;

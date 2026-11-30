@@ -6,7 +6,7 @@ import com.aether.packet.PacketDispatcher;
 import com.aether.pets.runtime.OwnerStateBuffer;
 import com.aether.pets.runtime.PetEventLoop;
 import com.aether.pets.runtime.PetEventLoopGroup;
-import com.aether.pets.runtime.TickWheel;
+import com.aether.runtime.loop.TickWheel;
 import com.aether.pets.runtime.VoxelPassabilityMask;
 import com.github.retrooper.packetevents.netty.buffer.ByteBufHelper;
 import com.github.retrooper.packetevents.protocol.player.ClientVersion;

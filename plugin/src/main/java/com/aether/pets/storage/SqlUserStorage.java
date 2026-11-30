@@ -1,5 +1,7 @@
 package com.aether.pets.storage;
 
+import com.aether.config.common.DatabaseConfigSection;
+
 import com.aether.config.core.AetherDataLayout;
 import com.aether.database.AetherDatabase;
 import com.aether.database.DatabaseConfig;
@@ -33,13 +35,13 @@ public final class SqlUserStorage implements UserStorage {
 
     public SqlUserStorage(
         File dataFolder,
-        MainConfig.DatabaseSettings settings,
+        DatabaseConfigSection settings,
         Executor ioExecutor
     ) {
-        DatabaseType type = switch (settings.type()) {
-            case SQLITE -> DatabaseType.SQLITE;
-            case MYSQL -> DatabaseType.MYSQL;
-            case MARIADB -> DatabaseType.MARIADB;
+        DatabaseType type = switch (settings.normalizedType()) {
+            case "MYSQL" -> DatabaseType.MYSQL;
+            case "MARIADB" -> DatabaseType.MARIADB;
+            case "POSTGRESQL" -> DatabaseType.POSTGRESQL;
             default -> DatabaseType.SQLITE;
         };
         this.isSqlite = type == DatabaseType.SQLITE;

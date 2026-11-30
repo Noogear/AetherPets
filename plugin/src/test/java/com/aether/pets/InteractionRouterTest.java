@@ -1,13 +1,12 @@
 package com.aether.pets;
 
+import com.aether.packet.PacketInteractionRouter;
 import com.aether.pets.api.interaction.InteractionContext;
 import com.aether.pets.api.interaction.InteractionType;
 import com.aether.pets.api.interaction.PetInteractionHandler;
+import com.aether.pets.api.pet.ActivePet;
 import com.aether.pets.interaction.InteractionRegistryImpl;
-import com.aether.pets.interaction.PacketInteractionRouter;
-import com.aether.runtime.scheduler.AetherScheduler;
 import com.github.retrooper.packetevents.protocol.player.InteractionHand;
-import com.github.retrooper.packetevents.wrapper.play.client.WrapperPlayClientInteractEntity;
 import org.junit.jupiter.api.Test;
 
 import java.util.ArrayList;
@@ -19,18 +18,8 @@ import static org.junit.jupiter.api.Assertions.*;
 class InteractionRouterTest {
 
     @Test
-    void normalizesInteractionTypesAndDebouncesRapidDuplicates() {
-        InteractionRegistryImpl registry = new InteractionRegistryImpl();
-        PacketInteractionRouter router = new PacketInteractionRouter(registry, new AetherScheduler((org.bukkit.plugin.Plugin) java.lang.reflect.Proxy.newProxyInstance(org.bukkit.plugin.Plugin.class.getClassLoader(), new Class<?>[]{org.bukkit.plugin.Plugin.class}, (p, m, a) -> null)), 150L);
-
-        assertEquals(InteractionType.LEFT_CLICK,
-            PacketInteractionRouter.normalizeType(WrapperPlayClientInteractEntity.InteractAction.ATTACK, false));
-        assertEquals(InteractionType.SHIFT_LEFT_CLICK,
-            PacketInteractionRouter.normalizeType(WrapperPlayClientInteractEntity.InteractAction.ATTACK, true));
-        assertEquals(InteractionType.RIGHT_CLICK,
-            PacketInteractionRouter.normalizeType(WrapperPlayClientInteractEntity.InteractAction.INTERACT_AT, false));
-        assertEquals(InteractionType.SHIFT_RIGHT_CLICK,
-            PacketInteractionRouter.normalizeType(WrapperPlayClientInteractEntity.InteractAction.INTERACT, true));
+    void debouncesRapidDuplicatesViaAetherLibRouter() {
+        PacketInteractionRouter<ActivePet> router = new PacketInteractionRouter<>(null, 150L, (p, pet, s, a) -> {});
 
         UUID actor = UUID.randomUUID();
         assertFalse(router.isDebounced(actor, 42, 1000L));

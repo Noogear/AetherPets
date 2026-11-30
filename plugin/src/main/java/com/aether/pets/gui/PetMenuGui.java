@@ -16,7 +16,7 @@ import com.aether.pets.api.pet.PetDefinition;
 import com.aether.pets.api.pet.UserPetData;
 import com.aether.pets.appearance.ItemSpecConverter;
 import com.aether.pets.config.MainConfig;
-import com.aether.pets.config.MessageService;
+import com.aether.config.paper.MessageBundle;
 import com.aether.pets.pet.PetManagerImpl;
 import com.aether.pets.runtime.AetherPetsRuntime;
 import net.kyori.adventure.text.Component;
@@ -114,7 +114,7 @@ public final class PetMenuGui {
     public void open() {
         CompiledSharedAssets assets = getOrCompileAssets(runtime);
         PetManagerImpl petManager = runtime.petManagerImpl();
-        MessageService messages = runtime.messageService();
+        MessageBundle messages = runtime.messageService();
         MainConfig.GuiSettings guiCfg = runtime.pluginConfig().gui();
 
         List<PetDefinition> unlocked = petManager.getUnlockedDefinitions(player);
@@ -170,7 +170,7 @@ public final class PetMenuGui {
             .setItemProvider(ctx -> {
                 Player viewer = ctx.player();
                 PetManagerImpl petManager = runtime.petManagerImpl();
-                MessageService messages = runtime.messageService();
+                MessageBundle messages = runtime.messageService();
                 MainConfig.GuiSettings guiCfg = runtime.pluginConfig().gui();
                 UserPetData userData = petManager.getUserData(viewer.getUniqueId()).orElse(null);
                 String selectedId = userData != null ? userData.selectedPetId() : "";
@@ -215,7 +215,7 @@ public final class PetMenuGui {
                 Runnable doSwitch = () -> runtime.petManagerImpl().switchPet(viewer, def.id()).thenAccept(ok -> {
                     if (ok) {
                         runtime.scheduler().runForEntity(viewer, () -> {
-                            runtime.messageService().send(viewer, "pet.switched", MessageService.unparsed("pet", def.id()));
+                            runtime.messageService().send(viewer, "pet.switched", MessageBundle.unparsed("pet", def.id()));
                             markViewerDirty(viewer.getUniqueId());
                         }, null);
                     }
@@ -238,7 +238,7 @@ public final class PetMenuGui {
         ItemStack borderStack,
         long throttleMs,
         MainConfig.GuiButtonItem fallbackButton,
-        MessageService messages,
+        MessageBundle messages,
         MenuRegistry navRegistry
     ) {
         return Item.builder()
@@ -287,7 +287,7 @@ public final class PetMenuGui {
             }
             MenuSpec menuSpec = loadMenuSpec(runtime);
             MainConfig.GuiSettings guiCfg = runtime.pluginConfig().gui();
-            MessageService messages = runtime.messageService();
+            MessageBundle messages = runtime.messageService();
 
             List<String> layoutRows = (menuSpec != null && !menuSpec.layout().isEmpty())
                 ? menuSpec.layout()
@@ -378,7 +378,7 @@ public final class PetMenuGui {
             Item nickBtn = Item.builder()
                 .setItemProvider(ctx -> {
                     Player viewer = ctx.player();
-                    MessageService msg = runtime.messageService();
+                    MessageBundle msg = runtime.messageService();
                     UserPetData data = runtime.petManagerImpl().getUserData(viewer.getUniqueId()).orElse(null);
                     String nickname = data != null && data.nickname() != null && !data.nickname().isBlank()
                         ? data.nickname()
@@ -395,8 +395,8 @@ public final class PetMenuGui {
                     return renderButton(
                         msg,
                         runtime.pluginConfig().gui().nicknameButton(),
-                        MessageService.parsed("nickname", nickname),
-                        MessageService.parsed("status", statusExpr)
+                        MessageBundle.parsed("nickname", nickname),
+                        MessageBundle.parsed("status", statusExpr)
                     );
                 })
                 .dependsOn(VIEWER_STATE, ctx -> ctx.player().getUniqueId())
@@ -490,7 +490,7 @@ public final class PetMenuGui {
         return count;
     }
 
-    private static ItemStack renderButton(MessageService messages, MainConfig.GuiButtonItem button, TagResolver... resolvers) {
+    private static ItemStack renderButton(MessageBundle messages, MainConfig.GuiButtonItem button, TagResolver... resolvers) {
         return GuiItems.button(
             button.material(),
             messages.deserialize(button.name(), resolvers),

@@ -1,8 +1,8 @@
 package com.aether.pets;
 
-import com.aether.pets.packet.MetadataContainer;
-import com.aether.pets.packet.MetadataSchemaRegistry;
-import com.aether.pets.packet.VirtualEntity;
+import com.aether.packet.MetadataContainer;
+import com.aether.packet.MetadataSchemaRegistry;
+import com.aether.packet.VirtualEntity;
 import com.github.retrooper.packetevents.manager.server.ServerVersion;
 import com.github.retrooper.packetevents.protocol.entity.data.EntityData;
 import com.github.retrooper.packetevents.protocol.entity.pose.EntityPose;

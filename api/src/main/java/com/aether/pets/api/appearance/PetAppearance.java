@@ -1,5 +1,7 @@
 package com.aether.pets.api.appearance;
 
+import com.aether.packet.MetadataWriter;
+
 import com.github.retrooper.packetevents.protocol.entity.pose.EntityPose;
 import com.github.retrooper.packetevents.protocol.entity.type.EntityType;
 import com.github.retrooper.packetevents.protocol.player.EquipmentSlot;

@@ -1,5 +1,7 @@
 package com.aether.pets;
 
+import com.aether.config.common.DatabaseConfigSection;
+
 import com.aether.config.core.ConfigManager;
 import com.aether.config.core.ResourceProvider;
 import com.aether.pets.action.ActionContextImpl;
@@ -22,14 +24,14 @@ import com.aether.pets.appearance.MobAppearance;
 import com.aether.pets.config.MainConfig;
 import com.aether.pets.config.PluginConfig;
 import com.aether.packet.EntityIdAllocator;
-import com.aether.pets.packet.MetadataSchemaRegistry;
+import com.aether.packet.MetadataSchemaRegistry;
 import com.aether.packet.PacketDispatcher;
 import com.aether.pets.packet.VirtualEntityGroup;
 import com.aether.pets.reaction.OwnerGestureDetector;
 import com.aether.pets.reaction.OwnerReactionController;
 import com.aether.runtime.executor.BackgroundIoExecutor;
 import com.aether.pets.runtime.OwnerStateBuffer;
-import com.aether.pets.hook.SkinService;
+import com.aether.hook.skin.SkinService;
 import com.aether.hook.skin.SkinsRestorerBridge;
 import com.aether.pets.storage.SqlUserStorage;
 import com.github.retrooper.packetevents.manager.server.ServerVersion;
@@ -92,10 +94,7 @@ class FeatureExpansionTest {
         assertTrue(EntityCapabilities.resolveTargetSlot(EntityTypes.BEE, Material.DIAMOND_SWORD).isEmpty());
 
         BackgroundIoExecutor io = new BackgroundIoExecutor("AetherPets-IO");
-        MainConfig.DatabaseSettings settings = new MainConfig.DatabaseSettings(
-            MainConfig.DatabaseType.SQLITE, "localhost", 3306, "aetherpets", "root", "",
-            "aetherpets_", false, true, 4, 1200L
-        );
+        DatabaseConfigSection settings = DatabaseConfigSection.defaults("aetherpets", "SQLITE", "data/pets-test.db", 4);
         SqlUserStorage storage = new SqlUserStorage(tempDir.toFile(), settings, io);
         try {
             storage.init().join();

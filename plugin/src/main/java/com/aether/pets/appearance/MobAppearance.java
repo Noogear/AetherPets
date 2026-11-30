@@ -1,7 +1,9 @@
 package com.aether.pets.appearance;
 
+import com.aether.packet.MetadataWriter;
+
 import com.aether.pets.api.appearance.*;
-import com.aether.pets.packet.MetadataSchemaRegistry;
+import com.aether.packet.MetadataSchemaRegistry;
 import com.github.retrooper.packetevents.protocol.entity.data.EntityDataTypes;
 import com.github.retrooper.packetevents.protocol.entity.pose.EntityPose;
 import com.github.retrooper.packetevents.protocol.entity.type.EntityType;

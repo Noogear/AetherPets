@@ -2,8 +2,8 @@ package com.aether.pets.appearance;
 
 import com.aether.pets.api.appearance.ItemSpec;
 import com.aether.pets.api.appearance.SkinSpec;
-import com.aether.pets.hook.ResolvedSkin;
-import com.aether.pets.hook.SkinService;
+import com.aether.hook.skin.SkinService.ResolvedSkin;
+import com.aether.hook.skin.SkinService;
 import com.destroystokyo.paper.profile.PlayerProfile;
 import com.destroystokyo.paper.profile.ProfileProperty;
 import com.github.retrooper.packetevents.protocol.item.ItemStack;
@@ -151,7 +151,7 @@ public final class ItemSpecConverter {
                     Optional<ResolvedSkin> resolved = skinService.resolveMirror(owner);
                     if (resolved.isPresent()) {
                         PlayerProfile profile = Bukkit.createProfile(owner.getUniqueId(), owner.getName());
-                        profile.setProperty(resolved.get().toProfileProperty());
+                        profile.setProperty(new com.destroystokyo.paper.profile.ProfileProperty("textures", resolved.get().value(), resolved.get().signature()));
                         skullMeta.setPlayerProfile(profile);
                         return;
                     }
@@ -163,7 +163,7 @@ public final class ItemSpecConverter {
         if (skin instanceof SkinSpec.Named named && skinService != null) {
             skinService.getCachedNamed(named.identifier()).ifPresent(resolved -> {
                 PlayerProfile profile = Bukkit.createProfile(UUID.nameUUIDFromBytes(resolved.value().getBytes()));
-                profile.setProperty(resolved.toProfileProperty());
+                profile.setProperty(new com.destroystokyo.paper.profile.ProfileProperty("textures", resolved.value(), resolved.signature()));
                 skullMeta.setPlayerProfile(profile);
             });
             return;

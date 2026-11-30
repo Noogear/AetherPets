@@ -11,7 +11,7 @@ import com.aether.pets.api.action.ActionRegistry;
 import com.aether.pets.api.action.PetAction;
 import com.aether.pets.appearance.EntityCapabilities;
 import com.aether.pets.config.PluginConfig;
-import com.aether.pets.packet.MetadataSchemaRegistry;
+import com.aether.packet.MetadataSchemaRegistry;
 import com.github.retrooper.packetevents.protocol.entity.type.EntityType;
 import com.github.retrooper.packetevents.protocol.entity.type.EntityTypes;
 import org.jetbrains.annotations.Nullable;

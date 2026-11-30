@@ -23,7 +23,7 @@ public final class EyeHeightRegistry {
 
     public void loadDefaults(Plugin plugin) {
         dimensions.clear();
-        try (InputStream in = plugin.getResource("settings/entity_heights.yml")) {
+        try (InputStream in = plugin.getResource("settings/entity-heights.yml")) {
             if (in == null) {
                 return;
             }
@@ -44,7 +44,7 @@ public final class EyeHeightRegistry {
                 dimensions.put(type, new EntityDimensions(height, eyeHeight));
             }
         } catch (Exception ex) {
-            plugin.getLogger().warning("Failed to load entity_heights.yml: " + ex.getMessage());
+            plugin.getLogger().warning("Failed to load entity-heights.yml: " + ex.getMessage());
         }
     }
 

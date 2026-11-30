@@ -2,19 +2,19 @@
 # AetherPets 主配置文件
 # 适配 Paper & Folia 1.21.4+ 的纯 PacketEvents 高性能浮空宠物插件
 # ==============================================================================
-config-version: 1
+config-version: 2
 
-locale: 'zh_CN'
+locale: "zh_CN"
 
 database:
   # 存储后端类型: YAML / SQLITE / MYSQL / MARIADB
   type: YAML
-  host: 'localhost'
+  host: "127.0.0.1"
   port: 3306
-  database: 'aetherpets'
-  username: 'root'
-  password: 'password'
-  table-prefix: 'aetherpets_'
+  database: "aetherpets"
+  username: "root"
+  password: ""
+  table-prefix: "aetherpets_"
   use-ssl: false
   allow-public-key-retrieval: true
   max-pool-size: 8
@@ -23,7 +23,7 @@ database:
 
 settings:
   # 新玩家首次进服默认选中的宠物模板 ID
-  default-pet: 'allay'
+  default-pet: "allay"
   # 宠物模板未单独指定 scale 时的全局默认缩放倍率
   default-scale: 0.65
   # 宠物模板未单独指定高度偏移时的默认 Y 轴额外偏移
@@ -105,12 +105,12 @@ permissions:
 
 nametag:
   # 宠物头顶名牌格式（支持 MiniMessage 与 {nickname} 占位符）
-  format: '<gradient:#7dd3fc:#c084fc>{nickname}</gradient>'
+  format: "<gradient:#7dd3fc:#c084fc>{nickname}</gradient>"
   # 朝向模式: FIXED / VERTICAL / HORIZONTAL / CENTER
   billboard: VERTICAL
   line-width: 200
   # 背景颜色（支持 #AARRGGBB、#RRGGBB、'transparent' 或 'default'）
-  background-color: 'transparent'
+  background-color: "transparent"
   text-opacity: -1
   shadow: true
   see-through: false
@@ -119,54 +119,54 @@ nametag:
   marker-y-offset: 0.65
 
 gui:
-  title: '<gradient:#38bdf8:#c084fc>AetherPets</gradient> <dark_gray>|</dark_gray> <gray>宠物菜单'
-  selected-suffix: ' <green>✔</green>'
+  title: "<gradient:#38bdf8:#c084fc>AetherPets</gradient> <dark_gray>|</dark_gray> <gray>宠物菜单"
+  selected-suffix: " <green>✔</green>"
   selected-lore:
     - '<green>▶ 当前已启用此宠物'
   available-lore:
     - '<gray>▶ 点击召唤此宠物'
   border:
     material: GRAY_STAINED_GLASS_PANE
-    name: ' '
+    name: " "
     lore: []
   no-pets:
     material: BARRIER
-    name: '<red>暂无已解锁的宠物'
+    name: "<red>暂无已解锁的宠物"
     lore:
       - '<gray>请联系管理员获取对应权限'
   previous-page:
     material: ARROW
-    name: '<yellow>◀ 上一页'
+    name: "<yellow>◀ 上一页"
     lore: []
   next-page:
     material: ARROW
-    name: '<yellow>下一页 ▶'
+    name: "<yellow>下一页 ▶"
     lore: []
   toggle-enabled:
     material: LIME_DYE
-    name: '<green>宠物状态: 已开启'
+    name: "<green>宠物状态: 已开启"
     lore:
       - '<gray>点击临时隐藏当前宠物'
   toggle-disabled:
     material: RED_DYE
-    name: '<red>宠物状态: 已隐藏'
+    name: "<red>宠物状态: 已隐藏"
     lore:
       - '<gray>点击重新召唤当前宠物'
   random-enabled:
     material: CONDUIT
-    name: '<aqua>复活随机宠物: <green>开启</green>'
+    name: "<aqua>复活随机宠物: <green>开启</green>"
     lore:
       - '<gray>每次复活时将从已解锁宠物中随机切换'
       - '<yellow>点击关闭'
   random-disabled:
     material: CONDUIT
-    name: '<gray>复活随机宠物: <red>关闭</red>'
+    name: "<gray>复活随机宠物: <red>关闭</red>"
     lore:
       - '<gray>每次复活时将保持当前宠物'
       - '<yellow>点击开启'
   nickname-button:
     material: NAME_TAG
-    name: '<gold>宠物昵称: <white>{nickname}</white>'
+    name: "<gold>宠物昵称: <white>{nickname}</white>"
     lore:
       - '<gray>当前名牌显示: {status}'
       - '<dark_gray>────────────────────'

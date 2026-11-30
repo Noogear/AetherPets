@@ -16,7 +16,7 @@ import com.aether.pets.appearance.ArmorStandAppearance;
 import com.aether.pets.appearance.DisplayAppearance;
 import com.aether.pets.appearance.MobAppearance;
 import com.aether.packet.EntityIdAllocator;
-import com.aether.pets.packet.MetadataSchemaRegistry;
+import com.aether.packet.MetadataSchemaRegistry;
 import com.aether.packet.PacketDispatcher;
 import com.aether.pets.packet.VirtualEntityGroup;
 import com.github.retrooper.packetevents.manager.server.ServerVersion;

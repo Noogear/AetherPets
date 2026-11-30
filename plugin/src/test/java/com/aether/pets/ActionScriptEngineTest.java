@@ -27,7 +27,7 @@ import com.aether.pets.api.pet.PetDefinition;
 import com.aether.pets.appearance.MobAppearance;
 import com.aether.pets.config.PluginConfig;
 import com.aether.packet.EntityIdAllocator;
-import com.aether.pets.packet.MetadataSchemaRegistry;
+import com.aether.packet.MetadataSchemaRegistry;
 import com.aether.packet.PacketDispatcher;
 import com.aether.pets.packet.VirtualEntityGroup;
 import com.github.retrooper.packetevents.manager.server.ServerVersion;

@@ -44,11 +44,6 @@ public final class AetherPetsCodecs {
         ))
     );
 
-    public static final ConfigCodec<MainConfig.DatabaseType> DATABASE_TYPE = enumCodec(
-        MainConfig.DatabaseType.class,
-        MainConfig.DatabaseType.YAML,
-        "数据库类型"
-    );
 
     public static final ConfigCodec<MainConfig.HitboxMode> HITBOX_MODE = enumCodec(
         MainConfig.HitboxMode.class,
@@ -66,7 +61,6 @@ public final class AetherPetsCodecs {
         PaperCodecs.registerDefaults(registry);
         return registry
             .register(Vec3.class, VEC3)
-            .register(MainConfig.DatabaseType.class, DATABASE_TYPE)
             .register(MainConfig.HitboxMode.class, HITBOX_MODE)
             .register(MainConfig.BillboardMode.class, BILLBOARD_MODE);
     }

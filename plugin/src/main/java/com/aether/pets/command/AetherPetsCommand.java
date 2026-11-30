@@ -8,16 +8,17 @@ import com.aether.pets.api.pet.ActivePet;
 import com.aether.pets.api.pet.PetDefinition;
 import com.aether.pets.appearance.AppearanceRegistryImpl;
 import com.aether.pets.appearance.EntityCapabilities;
-import com.aether.pets.config.MessageService;
+import com.aether.config.paper.MessageBundle;
 import com.aether.pets.gui.PetMenuGui;
 import com.aether.pets.interaction.DefaultInteractionHandlers;
-import com.aether.pets.interaction.PacketInteractionRouter;
+import com.aether.packet.PacketInteractionRouter;
+import com.aether.pets.api.pet.ActivePet;
 import com.aether.pets.hook.PermissionService;
 import com.aether.pets.pet.PetManagerImpl;
 import com.aether.pets.runtime.AetherPetsRuntime;
 import com.aether.pets.runtime.PetEventLoopGroup;
 import com.aether.runtime.scheduler.AetherScheduler;
-import com.aether.pets.tracker.SpatialViewerTracker;
+import com.aether.packet.SpatialViewerTracker;
 import com.github.retrooper.packetevents.protocol.entity.type.EntityType;
 import com.github.retrooper.packetevents.protocol.entity.type.EntityTypes;
 import com.mojang.brigadier.Command;
@@ -42,9 +43,9 @@ public final class AetherPetsCommand {
     private final PetManagerImpl petManager;
     private final ActionRegistry actionRegistry;
     private final PermissionService permissions;
-    private final MessageService messages;
+    private final MessageBundle messages;
     private final SpatialViewerTracker viewerTracker;
-    private final PacketInteractionRouter interactionRouter;
+    private final PacketInteractionRouter<ActivePet> interactionRouter;
     private final AetherScheduler scheduler;
 
     public AetherPetsCommand(AetherPetsRuntime runtime) {
@@ -325,23 +326,23 @@ public final class AetherPetsCommand {
         }
         Optional<PetDefinition> defOpt = petManager.getDefinition(petId);
         if (defOpt.isEmpty()) {
-            messages.send(sender, "pet.not-found", MessageService.unparsed("pet", petId));
+            messages.send(sender, "pet.not-found", MessageBundle.unparsed("pet", petId));
             return Command.SINGLE_SUCCESS;
         }
         PetDefinition def = defOpt.get();
         if (!permissions.hasPermission(player, def.permission())) {
-            messages.send(sender, "pet.no-permission", MessageService.unparsed("pet", def.id()));
+            messages.send(sender, "pet.no-permission", MessageBundle.unparsed("pet", def.id()));
             return Command.SINGLE_SUCCESS;
         }
         String worldName = player.getWorld().getName();
         if (petManager.pluginConfig().settings().normalizedBlacklist().contains(worldName.toLowerCase(Locale.ROOT))) {
-            messages.send(sender, "pet.world-blacklisted", MessageService.unparsed("world", worldName));
+            messages.send(sender, "pet.world-blacklisted", MessageBundle.unparsed("world", worldName));
             return Command.SINGLE_SUCCESS;
         }
         petManager.switchPet(player, def.id()).thenAccept(ok -> {
             if (ok) {
                 scheduler.runForEntity(player, () ->
-                    messages.send(player, "pet.switched", MessageService.unparsed("pet", def.id())), null);
+                    messages.send(player, "pet.switched", MessageBundle.unparsed("pet", def.id())), null);
             }
         });
         return Command.SINGLE_SUCCESS;
@@ -366,11 +367,11 @@ public final class AetherPetsCommand {
         }
         int maxLen = petManager.pluginConfig().settings().maxNicknameLength();
         if (nickname.length() > maxLen) {
-            messages.send(sender, "pet.rename-too-long", MessageService.unparsed("max", String.valueOf(maxLen)));
+            messages.send(sender, "pet.rename-too-long", MessageBundle.unparsed("max", String.valueOf(maxLen)));
             return Command.SINGLE_SUCCESS;
         }
         petManager.setNickname(player, nickname);
-        messages.send(player, "pet.renamed", MessageService.unparsed("nickname", nickname));
+        messages.send(player, "pet.renamed", MessageBundle.unparsed("nickname", nickname));
         return Command.SINGLE_SUCCESS;
     }
 
@@ -416,11 +417,11 @@ public final class AetherPetsCommand {
         }
         var actionOpt = actionRegistry.createForEntity(actionId, pet.appearance().entityType());
         if (actionOpt.isEmpty()) {
-            messages.send(sender, "action.not-found", MessageService.unparsed("action", actionId));
+            messages.send(sender, "action.not-found", MessageBundle.unparsed("action", actionId));
             return Command.SINGLE_SUCCESS;
         }
         boolean started = pet.playAction(actionOpt.get());
-        messages.send(player, started ? "action.started" : "action.blocked", MessageService.unparsed("action", actionId));
+        messages.send(player, started ? "action.started" : "action.blocked", MessageBundle.unparsed("action", actionId));
         return Command.SINGLE_SUCCESS;
     }
 
@@ -441,7 +442,7 @@ public final class AetherPetsCommand {
         } else {
             targetType = resolveEntityOrPet(targetArg);
             if (targetType == null) {
-                messages.send(sender, "action.test-unsupported", MessageService.unparsed("entity", targetArg));
+                messages.send(sender, "action.test-unsupported", MessageBundle.unparsed("entity", targetArg));
                 return Command.SINGLE_SUCCESS;
             }
         }
@@ -456,8 +457,8 @@ public final class AetherPetsCommand {
         messages.send(
             sender,
             "action-list-header",
-            MessageService.unparsed("entity", entityKey),
-            MessageService.unparsed("archetype", profile.archetype().name())
+            MessageBundle.unparsed("entity", entityKey),
+            MessageBundle.unparsed("archetype", profile.archetype().name())
         );
 
         String specialLink = clickableAction(profile.specialActionId(), "招牌专属动作 (special)", "<gold>");
@@ -509,8 +510,8 @@ public final class AetherPetsCommand {
         messages.send(
             sender,
             "action-list-line",
-            MessageService.parsed("label", label),
-            MessageService.parsed("items", miniMessageItems)
+            MessageBundle.parsed("label", label),
+            MessageBundle.parsed("items", miniMessageItems)
         );
     }
 
@@ -540,12 +541,12 @@ public final class AetherPetsCommand {
         boolean baby = hasBabySuffix(entityArg);
         EntityType entityType = resolveEntityOrPet(entityArg);
         if (entityType == null || !runtime.schemaRegistry().isEntitySupported(entityType)) {
-            messages.send(sender, "action.test-unsupported", MessageService.unparsed("entity", entityArg));
+            messages.send(sender, "action.test-unsupported", MessageBundle.unparsed("entity", entityArg));
             return Command.SINGLE_SUCCESS;
         }
         boolean showcaseAll = actionOrAll.equalsIgnoreCase("all");
         if (!showcaseAll && actionRegistry.createForEntity(actionOrAll, entityType).isEmpty()) {
-            messages.send(sender, "action.not-found", MessageService.unparsed("action", actionOrAll));
+            messages.send(sender, "action.not-found", MessageBundle.unparsed("action", actionOrAll));
             return Command.SINGLE_SUCCESS;
         }
 
@@ -561,15 +562,15 @@ public final class AetherPetsCommand {
                     messages.send(
                         player,
                         "action-test-showcase",
-                        MessageService.unparsed("entity", key),
-                        MessageService.unparsed("count", String.valueOf(count))
+                        MessageBundle.unparsed("entity", key),
+                        MessageBundle.unparsed("count", String.valueOf(count))
                     );
                 } else {
                     messages.send(
                         player,
                         "action-test-started",
-                        MessageService.unparsed("entity", key),
-                        MessageService.unparsed("action", actionOrAll)
+                        MessageBundle.unparsed("entity", key),
+                        MessageBundle.unparsed("action", actionOrAll)
                     );
                 }
             }, null);
@@ -606,14 +607,14 @@ public final class AetherPetsCommand {
 
     private int handleList(CommandSender sender) {
         Collection<PetDefinition> pets = petManager.getDefinitions();
-        messages.send(sender, "list.header", MessageService.unparsed("count", String.valueOf(pets.size())));
+        messages.send(sender, "list.header", MessageBundle.unparsed("count", String.valueOf(pets.size())));
         for (PetDefinition def : pets) {
             messages.send(
                 sender,
                 "list-entry",
-                MessageService.unparsed("id", def.id()),
-                MessageService.unparsed("entity", def.appearanceSpec().entityTypeName()),
-                MessageService.component("display", messages.deserialize(def.displayName()))
+                MessageBundle.unparsed("id", def.id()),
+                MessageBundle.unparsed("entity", def.appearanceSpec().entityTypeName()),
+                MessageBundle.component("display", messages.deserialize(def.displayName()))
             );
         }
         return Command.SINGLE_SUCCESS;
@@ -622,11 +623,11 @@ public final class AetherPetsCommand {
     private int handleInfo(CommandSender sender, String petId) {
         Optional<PetDefinition> defOpt = petManager.getDefinition(petId);
         if (defOpt.isEmpty()) {
-            messages.send(sender, "pet.not-found", MessageService.unparsed("pet", petId));
+            messages.send(sender, "pet.not-found", MessageBundle.unparsed("pet", petId));
             return Command.SINGLE_SUCCESS;
         }
         PetDefinition def = defOpt.get();
-        messages.send(sender, "info.header", MessageService.unparsed("id", def.id()));
+        messages.send(sender, "info.header", MessageBundle.unparsed("id", def.id()));
         sendInfoLine(sender, "实体类型 (entity)", def.appearanceSpec().entityTypeName());
         sendInfoLine(sender, "外观引擎 (type)", def.appearanceSpec().appearanceType());
         AppearanceRegistryImpl.resolveEntityTypeOptional(def.appearanceSpec().entityTypeName()).ifPresent(type -> {
@@ -652,15 +653,15 @@ public final class AetherPetsCommand {
         messages.send(
             sender,
             "info-line",
-            MessageService.unparsed("key", key),
-            MessageService.unparsed("value", value)
+            MessageBundle.unparsed("key", key),
+            MessageBundle.unparsed("value", value)
         );
     }
 
     private int handleSave(CommandSender sender) {
         messages.send(sender, "common.save-started");
         petManager.flushDirtyAsync().thenAccept(count ->
-            messages.send(sender, "common.save-finished", MessageService.unparsed("count", String.valueOf(count)))
+            messages.send(sender, "common.save-finished", MessageBundle.unparsed("count", String.valueOf(count)))
         );
         return Command.SINGLE_SUCCESS;
     }
@@ -682,7 +683,7 @@ public final class AetherPetsCommand {
                     messages.send(sender, "common.reload-partial-failure");
                 } else {
                     messages.send(sender, "common.reload-success",
-                        MessageService.unparsed("count", String.valueOf(cfgReport.petCount())));
+                        MessageBundle.unparsed("count", String.valueOf(cfgReport.petCount())));
                 }
             };
             if (sender instanceof Player player) {
@@ -700,29 +701,29 @@ public final class AetherPetsCommand {
         messages.send(
             sender,
             "debug-summary",
-            MessageService.unparsed("active_pets", String.valueOf(petManager.getActivePets().size())),
-            MessageService.unparsed("tracked_players", String.valueOf(viewerTracker.grid().trackedPlayerCount())),
-            MessageService.unparsed("routed_entities", String.valueOf(interactionRouter.registeredEntityCount())),
-            MessageService.unparsed("topology_version", String.valueOf(viewerTracker.grid().topologyVersion()))
+            MessageBundle.unparsed("active_pets", String.valueOf(petManager.getActivePets().size())),
+            MessageBundle.unparsed("tracked_players", String.valueOf(viewerTracker.grid().trackedPlayerCount())),
+            MessageBundle.unparsed("routed_entities", String.valueOf(interactionRouter.registeredEntityCount())),
+            MessageBundle.unparsed("topology_version", String.valueOf(viewerTracker.grid().topologyVersion()))
         );
         sendInfoLine(sender, "权限后端 (permission)", permissions.backendDescription());
         messages.send(
             sender,
             "debug-runtime",
-            MessageService.unparsed("workers", String.valueOf(loops.workerCount())),
-            MessageService.unparsed("pending", String.valueOf(loops.totalPendingCommands())),
-            MessageService.unparsed("tick_us", String.valueOf(loops.maxLastTickDurationNanos() / 1_000L))
+            MessageBundle.unparsed("workers", String.valueOf(loops.workerCount())),
+            MessageBundle.unparsed("pending", String.valueOf(loops.totalPendingCommands())),
+            MessageBundle.unparsed("tick_us", String.valueOf(loops.maxLastTickDurationNanos() / 1_000L))
         );
         for (PetEventLoopGroup.ShardStats shard : loops.shardStats()) {
             messages.send(
                 sender,
                 "debug-shard",
-                MessageService.unparsed("index", String.valueOf(shard.index())),
-                MessageService.unparsed("name", shard.name()),
-                MessageService.unparsed("pets", String.valueOf(shard.activePets())),
-                MessageService.unparsed("pending", String.valueOf(shard.pendingCommands())),
-                MessageService.unparsed("tick_us", String.valueOf(shard.lastTickMicros())),
-                MessageService.unparsed("flushed", String.valueOf(shard.lastFlushedUsers()))
+                MessageBundle.unparsed("index", String.valueOf(shard.index())),
+                MessageBundle.unparsed("name", shard.name()),
+                MessageBundle.unparsed("pets", String.valueOf(shard.activePets())),
+                MessageBundle.unparsed("pending", String.valueOf(shard.pendingCommands())),
+                MessageBundle.unparsed("tick_us", String.valueOf(shard.lastTickMicros())),
+                MessageBundle.unparsed("flushed", String.valueOf(shard.lastFlushedUsers()))
             );
         }
         if (sender instanceof Player player) {
@@ -733,13 +734,13 @@ public final class AetherPetsCommand {
                 messages.send(
                     sender,
                     "debug-pet-detail",
-                    MessageService.unparsed("pet", pet.definition().id()),
-                    MessageService.unparsed("entity", pet.appearance().entityType().getName().toString()),
-                    MessageService.unparsed("x", String.format("%.2f", pet.renderPosition().x())),
-                    MessageService.unparsed("y", String.format("%.2f", pet.renderPosition().y())),
-                    MessageService.unparsed("z", String.format("%.2f", pet.renderPosition().z())),
-                    MessageService.unparsed("viewers", String.valueOf(pet.viewers().size())),
-                    MessageService.parsed("action", actionName)
+                    MessageBundle.unparsed("pet", pet.definition().id()),
+                    MessageBundle.unparsed("entity", pet.appearance().entityType().getName().toString()),
+                    MessageBundle.unparsed("x", String.format("%.2f", pet.renderPosition().x())),
+                    MessageBundle.unparsed("y", String.format("%.2f", pet.renderPosition().y())),
+                    MessageBundle.unparsed("z", String.format("%.2f", pet.renderPosition().z())),
+                    MessageBundle.unparsed("viewers", String.valueOf(pet.viewers().size())),
+                    MessageBundle.parsed("action", actionName)
                 );
             });
         }

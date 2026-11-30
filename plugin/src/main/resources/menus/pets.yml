@@ -1,22 +1,22 @@
 # AetherPets 菜单配置 (pets) - Aether 声明式 YAML 格式
-Title: <gradient:#38bdf8:#c084fc>AetherPets</gradient> <dark_gray>» <white>宠物仓库
-Title-Update: 0
-Options:
-  Min-Click-Delay: 100
-  Shared-Pane: false
-Events:
-  Open:
+title: <gradient:#38bdf8:#c084fc>AetherPets</gradient> <dark_gray>» <white>宠物仓库
+title-update: 0
+options:
+  min-click-delay: 100
+  shared-pane: false
+events:
+  open:
   - 'sound: minecraft:block.chest.open'
-  Close:
+  close:
   - 'sound: minecraft:block.chest.close'
-Layout:
+layout:
 - '`#########`'
 - '`#.......#`'
 - '`#.......#`'
 - '`#.......#`'
 - '`#.......#`'
 - '`<#R#E#N#>`'
-Icons:
+icons:
   '#':
     display:
       material: GRAY_STAINED_GLASS_PANE

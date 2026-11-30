@@ -11,7 +11,7 @@ import com.aether.pets.api.action.ActionContext;
 import com.aether.pets.api.action.PetAction;
 import com.aether.pets.api.appearance.ItemSpec;
 import com.aether.pets.appearance.AppearanceRegistryImpl;
-import com.aether.pets.packet.MetadataSchemaRegistry;
+import com.aether.packet.MetadataSchemaRegistry;
 import com.github.retrooper.packetevents.protocol.entity.pose.EntityPose;
 import com.github.retrooper.packetevents.protocol.entity.type.EntityType;
 import com.github.retrooper.packetevents.protocol.particle.Particle;

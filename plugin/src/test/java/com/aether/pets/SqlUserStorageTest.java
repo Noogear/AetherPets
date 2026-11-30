@@ -1,5 +1,7 @@
 package com.aether.pets;
 
+import com.aether.config.common.DatabaseConfigSection;
+
 import com.aether.pets.api.pet.UserPetData;
 import com.aether.pets.config.MainConfig;
 import com.aether.runtime.executor.BackgroundIoExecutor;
@@ -17,19 +19,7 @@ class SqlUserStorageTest {
 
     @Test
     void sqliteWalRoundTripSavesAndLoadsUserData(@TempDir Path tempDir) {
-        MainConfig.DatabaseSettings settings = new MainConfig.DatabaseSettings(
-            MainConfig.DatabaseType.SQLITE,
-            "localhost",
-            3306,
-            "aetherpets",
-            "root",
-            "",
-            "aetherpets_",
-            false,
-            true,
-            4,
-            1200L
-        );
+        DatabaseConfigSection settings = DatabaseConfigSection.defaults("aetherpets", "SQLITE", "data/pets-test.db", 4);
         BackgroundIoExecutor io = new BackgroundIoExecutor("AetherPets-IO");
         SqlUserStorage storage = new SqlUserStorage(tempDir.toFile(), settings, io);
         try {

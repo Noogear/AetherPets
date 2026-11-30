@@ -1,6 +1,6 @@
 package com.aether.pets;
 
-import com.aether.pets.tracker.WorldSpatialGrid;
+import com.aether.packet.WorldSpatialGrid;
 import org.junit.jupiter.api.Test;
 
 import java.util.List;

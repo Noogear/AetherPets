@@ -1,8 +1,10 @@
 package com.aether.pets.appearance;
 
+import com.aether.packet.MetadataWriter;
+
 import com.aether.pets.api.appearance.*;
-import com.aether.pets.hook.ResolvedSkin;
-import com.aether.pets.hook.SkinService;
+import com.aether.hook.skin.SkinService.ResolvedSkin;
+import com.aether.hook.skin.SkinService;
 import com.github.retrooper.packetevents.PacketEvents;
 import com.github.retrooper.packetevents.protocol.entity.pose.EntityPose;
 import com.github.retrooper.packetevents.protocol.entity.type.EntityType;

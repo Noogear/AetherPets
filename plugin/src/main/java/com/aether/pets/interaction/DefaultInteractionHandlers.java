@@ -11,7 +11,7 @@ import com.aether.pets.api.pet.ActivePet;
 import com.aether.pets.api.pet.UserPetData;
 import com.aether.pets.appearance.EntityCapabilities;
 import com.aether.pets.config.MainConfig;
-import com.aether.pets.config.MessageService;
+import com.aether.config.paper.MessageBundle;
 import com.aether.pets.runtime.AetherPetsRuntime;
 import com.github.retrooper.packetevents.protocol.player.EquipmentSlot;
 import org.bukkit.Material;
@@ -111,8 +111,8 @@ public final class DefaultInteractionHandlers {
                 runtime.messageService().send(
                     owner,
                     "pet-equipped",
-                    MessageService.unparsed("item", held.getType().name()),
-                    MessageService.unparsed("slot", slotKey)
+                    MessageBundle.unparsed("item", held.getType().name()),
+                    MessageBundle.unparsed("slot", slotKey)
                 );
                 return true;
             }

@@ -7,25 +7,25 @@ plugins {
 dependencies {
     implementation(project(":api"))
 
-    implementation(platform("com.aether:aether-bom:1.0.0-SNAPSHOT"))
-    implementation("com.aether:aether-config-core")
-    implementation("com.aether:aether-config-yaml")
-    implementation("com.aether:aether-config-paper")
-    implementation("com.aether:aether-common")
-    implementation("com.aether:aether-runtime")
-    implementation("com.aether:aether-database")
-    implementation("com.aether:aether-packet")
-    implementation("com.aether:aether-hook")
-    implementation("com.aether:aether-command")
-    implementation("com.aether:aether-gui")
+    implementation(platform(libs.aether.bom))
+    implementation(libs.aether.config.core)
+    implementation(libs.aether.config.yaml)
+    implementation(libs.aether.config.paper)
+    implementation(libs.aether.common)
+    implementation(libs.aether.runtime)
+    implementation(libs.aether.database)
+    implementation(libs.aether.packet)
+    implementation(libs.aether.hook)
+    implementation(libs.aether.command)
+    implementation(libs.aether.gui)
 
     compileOnly("io.papermc.paper:paper-api:1.21.4-R0.1-SNAPSHOT")
-    compileOnly("com.github.retrooper:packetevents-spigot:2.14.0")
+    compileOnly(libs.packetevents.spigot)
 
     testImplementation("io.papermc.paper:paper-api:1.21.4-R0.1-SNAPSHOT")
-    testImplementation("com.github.retrooper:packetevents-spigot:2.14.0")
+    testImplementation(libs.packetevents.spigot)
     testImplementation("io.netty:netty-buffer:4.1.115.Final")
-    testImplementation("org.xerial:sqlite-jdbc:3.47.1.0")
+    testImplementation(libs.sqlite.jdbc)
 }
 
 tasks.named<ProcessResources>("processResources") {
@@ -37,70 +37,13 @@ tasks.named<ProcessResources>("processResources") {
     }
 }
 
-tasks.named<Jar>("jar") {
-    archiveBaseName.set("AetherPets")
-    archiveClassifier.set("plain")
-}
+extra["aetherPluginName"] = "AetherPets"
+extra["aetherRelocatePrefix"] = "com.aether.pets"
+extra["aetherMainClass"] = "com.aether.pets.AetherPetsPlugin"
+extra["aetherLoaderClass"] = "com.aether.pets.loader.AetherPetsLoader"
+extra["aetherLoaderExclude"] = "com/aether/pets/loader/**"
+extra["aetherRelocatePackages"] = listOf("config", "common", "runtime", "database", "packet", "hook", "command", "gui")
+extra["aetherIncludeSparrow"] = true
+extra["aetherSlimProjects"] = listOf(":api")
 
-tasks.named<ShadowJar>("shadowJar") {
-    archiveBaseName.set("AetherPets")
-    archiveClassifier.set("full")
-    exclude("com/aether/pets/loader/**")
-    exclude("META-INF/maven/**")
-    exclude("META-INF/*.SF", "META-INF/*.DSA", "META-INF/*.RSA", "module-info.class")
-    dependencies {
-        exclude(dependency("org.yaml:snakeyaml"))
-    }
-    relocate("com.zaxxer.hikari", "com.aether.pets.libs.hikari")
-    relocate("net.momirealms.sparrow.ui", "com.aether.pets.libs.sparrow.ui")
-    listOf("config", "common", "runtime", "database", "packet", "hook", "command", "gui").forEach { pkg ->
-        relocate("com.aether.$pkg", "com.aether.pets.libs.aether.$pkg")
-    }
-}
-
-val generateSlimResources = tasks.register("generateSlimResources") {
-    val inputYml = file("src/main/resources/paper-plugin.yml")
-    val outDir = layout.buildDirectory.dir("generated/slim-resources")
-    val ver = project.version.toString()
-    inputs.file(inputYml)
-    inputs.property("version", ver)
-    outputs.dir(outDir)
-    doLast {
-        val targetDir = outDir.get().asFile
-        targetDir.mkdirs()
-        val content = inputYml.readText(Charsets.UTF_8)
-            .replace("\${version}", ver)
-            .replace(
-                "main: com.aether.pets.AetherPetsPlugin",
-                "main: com.aether.pets.AetherPetsPlugin\nloader: com.aether.pets.loader.AetherPetsLoader"
-            )
-        targetDir.resolve("paper-plugin.yml").writeText(content, Charsets.UTF_8)
-    }
-}
-
-val slimShadowJar = tasks.register<ShadowJar>("slimShadowJar") {
-    dependsOn(generateSlimResources, tasks.named("classes"))
-    archiveBaseName.set("AetherPets")
-    archiveClassifier.set("slim")
-    from(sourceSets.main.get().output) {
-        exclude("paper-plugin.yml")
-    }
-    from(generateSlimResources)
-    configurations = listOf(project.configurations.runtimeClasspath.get())
-    exclude("META-INF/maven/**")
-    exclude("META-INF/*.SF", "META-INF/*.DSA", "META-INF/*.RSA", "module-info.class")
-    dependencies {
-        include(project(":api"))
-        include(dependency("com.aether:.*"))
-        include(dependency("net.momirealms:sparrow-ui:.*"))
-        exclude(dependency("org.yaml:snakeyaml"))
-    }
-    listOf("config", "common", "runtime", "database", "packet", "hook", "command", "gui").forEach { pkg ->
-        relocate("net.momirealms.sparrow.ui", "com.aether.pets.libs.sparrow.ui")
-    relocate("com.aether.$pkg", "com.aether.pets.libs.aether.$pkg")
-    }
-}
-
-tasks.named("assemble") {
-    dependsOn(tasks.named("shadowJar"), slimShadowJar)
-}
+apply(from = rootProject.projectDir.parentFile.resolve("AetherLib/gradle/aether-dual-packaging.gradle"))

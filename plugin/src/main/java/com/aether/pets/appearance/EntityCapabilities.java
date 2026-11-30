@@ -230,10 +230,10 @@ public final class EntityCapabilities {
     public static int babyMetadataIndex(@Nullable EntityType type) {
         int f = flags(type);
         if ((f & FLAG_BABY_PIGLIN) != 0) {
-            return com.aether.pets.packet.MetadataSchemaRegistry.PIGLIN_IS_BABY;
+            return com.aether.packet.MetadataSchemaRegistry.PIGLIN_IS_BABY;
         }
         if ((f & FLAG_BABY_AGEABLE) != 0) {
-            return com.aether.pets.packet.MetadataSchemaRegistry.AGEABLE_IS_BABY;
+            return com.aether.packet.MetadataSchemaRegistry.AGEABLE_IS_BABY;
         }
         return -1;
     }

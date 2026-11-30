@@ -1,5 +1,7 @@
 package com.aether.pets.config;
 
+import com.aether.config.common.DatabaseConfigSection;
+
 import com.aether.config.bind.SyncMode;
 import com.aether.config.bind.UnknownKeyPolicy;
 import com.aether.config.core.ConfigHandle;
@@ -16,7 +18,7 @@ import com.aether.config.yaml.YamlFormat;
 import com.aether.pets.action.script.ActionCatalogLoader;
 import com.aether.pets.action.script.ActionTriggerConfig;
 import com.aether.pets.api.pet.PetDefinition;
-import com.aether.pets.packet.MetadataSchemaRegistry;
+import com.aether.packet.MetadataSchemaRegistry;
 import com.github.retrooper.packetevents.manager.server.ServerVersion;
 import org.bukkit.plugin.Plugin;
 import org.jetbrains.annotations.Nullable;
@@ -222,7 +224,7 @@ public final class PluginConfig {
         return mainHandle.get();
     }
 
-    public MainConfig.DatabaseSettings database() {
+    public DatabaseConfigSection database() {
         return mainHandle.get().database();
     }
 

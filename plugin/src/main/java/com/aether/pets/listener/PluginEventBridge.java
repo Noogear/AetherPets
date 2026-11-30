@@ -1,6 +1,6 @@
 package com.aether.pets.listener;
 
-import com.aether.pets.config.MessageService;
+import com.aether.config.paper.MessageBundle;
 import com.aether.pets.pet.PetManagerImpl;
 import com.aether.pets.runtime.AetherPetsRuntime;
 import com.aether.pets.runtime.OwnerStateBuffer;
@@ -194,18 +194,18 @@ public final class PluginEventBridge implements Listener {
         event.setCancelled(true);
         String text = PlainTextComponentSerializer.plainText().serialize(event.message()).trim();
         runtime.scheduler().runForEntity(player, () -> {
-            MessageService messages = runtime.messageService();
+            MessageBundle messages = runtime.messageService();
             if (text.equalsIgnoreCase("cancel")) {
                 messages.send(player, "pet.rename-cancelled");
                 return;
             }
             int maxLen = runtime.pluginConfig().settings().maxNicknameLength();
             if (text.length() > maxLen) {
-                messages.send(player, "pet.rename-too-long", MessageService.unparsed("max", String.valueOf(maxLen)));
+                messages.send(player, "pet.rename-too-long", MessageBundle.unparsed("max", String.valueOf(maxLen)));
                 return;
             }
             runtime.petManagerImpl().setNickname(player, text);
-            messages.send(player, "pet.renamed", MessageService.unparsed("nickname", text));
+            messages.send(player, "pet.renamed", MessageBundle.unparsed("nickname", text));
         }, null);
     }
 }

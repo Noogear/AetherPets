@@ -5,7 +5,7 @@ import com.aether.config.core.ResourceProvider;
 import com.aether.config.diagnostic.ConfigDiagnostics;
 import com.aether.pets.api.pet.PetDefinition;
 import com.aether.pets.config.MainConfig;
-import com.aether.pets.config.MessageService;
+import com.aether.config.paper.MessageBundle;
 import com.aether.pets.config.PluginConfig;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer;
@@ -27,11 +27,11 @@ class AetherConfigIntegrationTest {
         TestPacketEventsBootstrap.ensureLoaded();
         ConfigManager cm = PluginConfig.createConfigManager();
 
-        MessageService messages = new MessageService(cm, tempDir, CLASSPATH_RESOURCES);
+        MessageBundle messages = MessageBundle.loadDefault(cm, tempDir, CLASSPATH_RESOURCES, null);
         assertTrue(Files.exists(tempDir.resolve("lang/zh_CN.yml")));
-        assertFalse(messages.lastDiagnostics().hasErrors());
+        assertFalse(messages.diagnostics().hasErrors());
 
-        Component switched = messages.message("pet.switched", MessageService.unparsed("pet", "allay"));
+        Component switched = messages.message("pet.switched", MessageBundle.unparsed("pet", "allay"));
         String plain = PlainTextComponentSerializer.plainText().serialize(switched);
         assertTrue(plain.contains("AetherPets"));
         assertTrue(plain.contains("allay"));
@@ -57,7 +57,7 @@ class AetherConfigIntegrationTest {
 
         MainConfig main = pluginConfig.main();
         assertEquals("allay", main.settings().defaultPet());
-        assertEquals(MainConfig.DatabaseType.YAML, main.database().type());
+        assertEquals("YAML", main.database().normalizedType());
         assertEquals(MainConfig.HitboxMode.INTERACTION_ENTITY, main.interaction().hitboxMode());
 
         PetDefinition allay = pluginConfig.pet("allay");

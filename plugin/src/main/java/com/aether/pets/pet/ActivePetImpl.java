@@ -24,19 +24,19 @@ import com.aether.pets.appearance.EntityCapabilities;
 import com.aether.pets.appearance.ItemSpecConverter;
 import com.aether.pets.appearance.PlayerAppearance;
 import com.aether.pets.config.MainConfig;
-import com.aether.pets.config.MessageService;
+import com.aether.config.paper.MessageBundle;
 import com.aether.pets.interaction.DefaultInteractionHandlers;
 import com.aether.pets.navigation.FloatingNavigatorImpl;
 import com.aether.pets.navigation.ShoulderOffsetFormation;
-import com.aether.pets.packet.MetadataSchemaRegistry;
+import com.aether.packet.MetadataSchemaRegistry;
 import com.aether.pets.packet.VirtualEntityGroup;
 import com.aether.pets.reaction.OwnerReactionController;
 import com.aether.pets.runtime.AetherPetsRuntime;
 import com.aether.pets.runtime.OwnerStateBuffer;
 import com.aether.pets.runtime.PetEventLoop;
 import com.aether.pets.runtime.VoxelPassabilityMask;
-import com.aether.pets.tracker.SpatialViewerTracker;
-import com.aether.pets.tracker.WorldSpatialGrid;
+import com.aether.packet.SpatialViewerTracker;
+import com.aether.packet.WorldSpatialGrid;
 import com.github.retrooper.packetevents.protocol.attribute.Attributes;
 import com.github.retrooper.packetevents.protocol.entity.data.EntityDataTypes;
 import com.github.retrooper.packetevents.protocol.entity.type.EntityTypes;
@@ -782,7 +782,7 @@ public final class ActivePetImpl implements ActivePet {
             return;
         }
         Component component = (nickname != null && !nickname.isBlank())
-            ? runtime.messageService().deserialize(style.format(), MessageService.unparsed("nickname", nickname))
+            ? runtime.messageService().deserialize(style.format(), MessageBundle.unparsed("nickname", nickname))
             : runtime.messageService().deserialize(definition.displayName());
         float yOffset = (appearance instanceof ArmorStandAppearance as && as.isMarker())
             ? style.markerYOffset()

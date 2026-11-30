@@ -3,7 +3,7 @@ package com.aether.pets.action.script;
 import com.aether.pets.api.appearance.MetadataTrait;
 import com.aether.pets.appearance.EntityCapabilities;
 import com.aether.pets.appearance.TraitLibrary;
-import com.aether.pets.packet.MetadataSchemaRegistry;
+import com.aether.packet.MetadataSchemaRegistry;
 import com.github.retrooper.packetevents.protocol.entity.armadillo.ArmadilloState;
 import com.github.retrooper.packetevents.protocol.entity.data.EntityDataTypes;
 import com.github.retrooper.packetevents.protocol.entity.sniffer.SnifferState;
@@ -124,7 +124,7 @@ public final class NamedTraitRegistry {
             }
 
             @Override
-            public void apply(com.aether.pets.api.appearance.MetadataWriter writer, EntityType entityType) {
+            public void apply(com.aether.packet.MetadataWriter writer, EntityType entityType) {
                 if (entityType == null || set.contains(entityType)) {
                     trait.apply(writer, entityType);
                 }

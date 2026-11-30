@@ -1,5 +1,7 @@
 package com.aether.pets.runtime;
 
+import com.aether.config.common.DatabaseConfigSection;
+
 import com.aether.runtime.executor.BackgroundIoExecutor;
 
 import com.aether.config.core.ConfigManager;
@@ -15,27 +17,32 @@ import com.aether.pets.appearance.AppearanceRegistryImpl;
 import com.aether.pets.appearance.EyeHeightRegistry;
 import com.aether.pets.appearance.ItemSpecConverter;
 import com.aether.pets.config.MainConfig;
-import com.aether.pets.config.MessageService;
-import com.aether.pets.config.MessagesConfig;
+import com.aether.config.paper.MessageBundle;
 import com.aether.pets.config.PluginConfig;
 import com.aether.pets.gui.PetMenuGui;
 import com.aether.pets.interaction.DefaultInteractionHandlers;
 import com.aether.pets.interaction.InteractionRegistryImpl;
-import com.aether.pets.interaction.PacketInteractionRouter;
+import com.aether.packet.PacketInteractionRouter;
+import com.aether.pets.api.event.PetInteractEvent;
+import com.aether.pets.api.interaction.InteractionContext;
+import com.aether.pets.api.interaction.InteractionType;
+import com.aether.pets.api.pet.ActivePet;
+import com.github.retrooper.packetevents.protocol.player.InteractionHand;
+import com.github.retrooper.packetevents.wrapper.play.client.WrapperPlayClientInteractEntity;
 import com.aether.packet.EntityIdAllocator;
-import com.aether.pets.packet.MetadataSchemaRegistry;
+import com.aether.packet.MetadataSchemaRegistry;
 import com.aether.packet.PacketDispatcher;
 import com.aether.hook.permission.LuckPermsBridge;
 import com.aether.pets.hook.PermissionService;
 import com.aether.pets.pet.PetManagerImpl;
 import com.aether.pets.runtime.OwnerStateBuffer;
 import com.aether.runtime.scheduler.AetherScheduler;
-import com.aether.pets.hook.SkinService;
+import com.aether.hook.skin.SkinService;
 import com.aether.hook.skin.SkinsRestorerBridge;
 import com.aether.pets.storage.SqlUserStorage;
 import com.aether.pets.storage.UserStorage;
 import com.aether.pets.storage.YamlUserStorage;
-import com.aether.pets.tracker.SpatialViewerTracker;
+import com.aether.packet.SpatialViewerTracker;
 import net.kyori.adventure.text.logger.slf4j.ComponentLogger;
 import org.bukkit.Bukkit;
 import org.bukkit.entity.Player;
@@ -56,14 +63,14 @@ public final class AetherPetsRuntime implements AetherPetsAPI.Provider {
     private AetherScheduler scheduler;
     private BackgroundIoExecutor ioExecutor;
     private PetEventLoopGroup eventLoops;
-    private MessageService messageService;
+    private MessageBundle messageService;
     private PluginConfig pluginConfig;
     private EyeHeightRegistry eyeHeightRegistry;
     private AppearanceRegistryImpl appearanceRegistry;
     private ActionRegistryImpl actionRegistry;
     private InteractionRegistryImpl interactionRegistry;
     private SpatialViewerTracker viewerTracker;
-    private PacketInteractionRouter interactionRouter;
+    private PacketInteractionRouter<ActivePet> interactionRouter;
     private EntityIdAllocator idAllocator;
     private MetadataSchemaRegistry schemaRegistry;
     private PacketDispatcher packetDispatcher;
@@ -81,12 +88,8 @@ public final class AetherPetsRuntime implements AetherPetsAPI.Provider {
 
     public boolean enable() {
         ConfigManager configManager = PluginConfig.createConfigManager();
-        this.messageService = new MessageService(
-            configManager,
-            plugin.getDataFolder().toPath(),
-            PaperDiagnostics.resourceProvider(plugin)
-        );
-        PaperDiagnostics.flush(messageService.lastDiagnostics(), logger);
+        this.messageService = MessageBundle.loadDefault(configManager, plugin.getDataFolder().toPath(), PaperDiagnostics.resourceProvider(plugin), null);
+        PaperDiagnostics.flush(messageService.diagnostics(), logger);
 
         this.schemaRegistry = new MetadataSchemaRegistry();
         this.pluginConfig = new PluginConfig(configManager, plugin, schemaRegistry);
@@ -97,7 +100,7 @@ public final class AetherPetsRuntime implements AetherPetsAPI.Provider {
         this.eventLoops = new PetEventLoopGroup(
             pluginConfig.performance().workerThreads(),
             packetDispatcher,
-            throwable -> plugin.getLogger().log(Level.WARNING, "Exception in AetherPets async EventLoop", throwable)
+            throwable -> plugin.getSLF4JLogger().warn("Exception in AetherPets async EventLoop", throwable)
         );
 
         this.eyeHeightRegistry = new EyeHeightRegistry();
@@ -112,10 +115,21 @@ public final class AetherPetsRuntime implements AetherPetsAPI.Provider {
 
         this.interactionRegistry = new InteractionRegistryImpl();
         this.viewerTracker = new SpatialViewerTracker();
-        this.interactionRouter = new PacketInteractionRouter(
-            interactionRegistry,
-            scheduler,
-            pluginConfig.interaction().debounceMs()
+        this.interactionRouter = new PacketInteractionRouter<>(
+            plugin,
+            pluginConfig.interaction().debounceMs(),
+            (actor, pet, sneaking, action) -> {
+                if (!pet.isSpawned()) return;
+                InteractionType type = action == WrapperPlayClientInteractEntity.InteractAction.ATTACK
+                    ? (sneaking ? InteractionType.SHIFT_LEFT_CLICK : InteractionType.LEFT_CLICK)
+                    : (sneaking ? InteractionType.SHIFT_RIGHT_CLICK : InteractionType.RIGHT_CLICK);
+                InteractionContext ctx = new InteractionContext(actor, pet, type, InteractionHand.MAIN_HAND, null);
+                PetInteractEvent evt = new PetInteractEvent(ctx);
+                org.bukkit.Bukkit.getPluginManager().callEvent(evt);
+                if (!evt.isCancelled()) {
+                    interactionRegistry.dispatch(ctx);
+                }
+            }
         );
         this.skinsRestorerBridge = new SkinsRestorerBridge();
         this.skinService = new SkinService(skinsRestorerBridge, ioExecutor);
@@ -125,7 +139,7 @@ public final class AetherPetsRuntime implements AetherPetsAPI.Provider {
         try {
             this.userStorage.init().join();
         } catch (Exception ex) {
-            plugin.getLogger().severe("初始化玩家宠物存储失败，正在禁用 AetherPets: " + ex.getMessage());
+            plugin.getSLF4JLogger().error("初始化玩家宠物存储失败，正在禁用 AetherPets: " + ex.getMessage());
             shutdownExecutors();
             return false;
         }
@@ -134,7 +148,7 @@ public final class AetherPetsRuntime implements AetherPetsAPI.Provider {
         this.luckPermsBridge = pluginConfig.permissions().useLuckPerms()
             ? new LuckPermsBridge(
                 plugin,
-                plugin.getLogger(),
+                plugin.getSLF4JLogger(),
                 uuid -> {
                     if (permissionService != null) {
                         permissionService.invalidate(uuid);
@@ -148,7 +162,7 @@ public final class AetherPetsRuntime implements AetherPetsAPI.Provider {
         );
         this.skinsRestorerBridge.init(
             plugin,
-            plugin.getLogger(),
+            plugin.getSLF4JLogger(),
             ownerUuid -> {
                 skinService.invalidateMirror(ownerUuid);
                 petManager.refreshLiveSkin(ownerUuid);
@@ -174,7 +188,7 @@ public final class AetherPetsRuntime implements AetherPetsAPI.Provider {
 
     public CompletableFuture<CombinedReloadResult> reloadAllAsync() {
         return ioExecutor.supplyAsync(() -> {
-            ReloadResult<MessagesConfig> msgRes = messageService.reload();
+            var msgRes = messageService.reload();
             PaperDiagnostics.flush(msgRes.diagnostics(), logger);
 
             skinService.clearCaches();
@@ -241,11 +255,11 @@ public final class AetherPetsRuntime implements AetherPetsAPI.Provider {
         ));
     }
 
-    private UserStorage createStorage(MainConfig.DatabaseSettings settings) {
-        return switch (settings.type()) {
-            case SQLITE, MYSQL, MARIADB ->
+    private UserStorage createStorage(DatabaseConfigSection settings) {
+        return switch (settings.normalizedType()) {
+            case "SQLITE", "MYSQL", "MARIADB", "POSTGRESQL" ->
                 new SqlUserStorage(plugin.getDataFolder(), settings, ioExecutor);
-            case YAML ->
+            default ->
                 new YamlUserStorage(plugin.getDataFolder(), ioExecutor);
         };
     }
@@ -284,7 +298,7 @@ public final class AetherPetsRuntime implements AetherPetsAPI.Provider {
         return eventLoops;
     }
 
-    public MessageService messageService() {
+    public MessageBundle messageService() {
         return messageService;
     }
 
@@ -312,7 +326,7 @@ public final class AetherPetsRuntime implements AetherPetsAPI.Provider {
         return viewerTracker;
     }
 
-    public PacketInteractionRouter interactionRouter() {
+    public PacketInteractionRouter<ActivePet> interactionRouter() {
         return interactionRouter;
     }
 
@@ -361,7 +375,7 @@ public final class AetherPetsRuntime implements AetherPetsAPI.Provider {
     }
 
     public record CombinedReloadResult(
-        ReloadResult<MessagesConfig> messagesResult,
+        ReloadResult<?> messagesResult,
         PluginConfig.ReloadReport configReport
     ) {
     }

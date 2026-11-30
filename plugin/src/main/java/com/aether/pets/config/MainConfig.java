@@ -1,5 +1,7 @@
 package com.aether.pets.config;
 
+import com.aether.config.common.DatabaseConfigSection;
+
 import com.aether.config.annotation.Comment;
 import com.aether.config.annotation.Default;
 import com.aether.config.annotation.Header;
@@ -28,13 +30,13 @@ import java.util.stream.Collectors;
     "适配 Paper & Folia 1.21.4+ 高性能纯发包浮空宠物插件",
     "本地化消息请查看 lang/zh_CN.yml，宠物模板请查看 pets/ 目录"
 })
-@Version(value = 1, key = "config-version", autoBackup = true)
+@Version(value = 2, key = "config-version", autoBackup = true)
 public record MainConfig(
     @Comment("数据存储配置（支持 YAML / SQLITE / MYSQL / MARIADB）")
     @Default("zh_CN")
     String locale,
 
-    DatabaseSettings database,
+    DatabaseConfigSection database,
 
     @Comment("全局运行参数")
     GeneralSettings settings,
@@ -61,7 +63,7 @@ public record MainConfig(
     public MainConfig {
         if (locale == null || locale.isBlank()) { locale = "zh_CN"; }
         if (database == null) {
-            database = DatabaseSettings.DEFAULT;
+            database = DatabaseConfigSection.defaults("aetherpets", "YAML", "data/storage.db", 10);
         }
         if (settings == null) {
             settings = GeneralSettings.DEFAULT;
@@ -86,12 +88,6 @@ public record MainConfig(
         }
     }
 
-    public enum DatabaseType {
-        YAML,
-        SQLITE,
-        MYSQL,
-        MARIADB
-    }
 
     public enum HitboxMode {
         INTERACTION_ENTITY,
@@ -126,67 +122,6 @@ public record MainConfig(
         }
     }
 
-    public record DatabaseSettings(
-        @Comment("存储后端类型: YAML / SQLITE / MYSQL / MARIADB")
-        @Default("YAML")
-        DatabaseType type,
-
-        @NonBlank
-        @Default("localhost")
-        String host,
-
-        @Range(min = 1, max = 65535, clamp = true)
-        @Default("3306")
-        int port,
-
-        @NonBlank
-        @Default("aetherpets")
-        String database,
-
-        @NonBlank
-        @Default("root")
-        String username,
-
-        @Default("password")
-        String password,
-
-        @Key("table-prefix")
-        @Default("aetherpets_")
-        String tablePrefix,
-
-        @Key("use-ssl")
-        @Default("false")
-        boolean useSsl,
-
-        @Key("allow-public-key-retrieval")
-        @Default("true")
-        boolean allowPublicKeyRetrieval,
-
-        @Key("max-pool-size")
-        @Range(min = 1, max = 64, clamp = true)
-        @Default("8")
-        int maxPoolSize,
-
-        @Key("auto-save-interval-ticks")
-        @Comment("脏数据定时异步保存间隔（单位：tick，1200 ticks = 60 秒；设为 0 则仅在玩家退出与关服时保存）")
-        @Range(min = 0, clamp = true)
-        @Default("1200")
-        long autoSaveIntervalTicks
-    ) {
-        public static final DatabaseSettings DEFAULT = new DatabaseSettings(
-            DatabaseType.YAML, "localhost", 3306, "aetherpets", "root", "password",
-            "aetherpets_", false, true, 8, 1200L
-        );
-
-        public DatabaseSettings {
-            if (type == null) type = DatabaseType.YAML;
-            if (host == null || host.isBlank()) host = "localhost";
-            if (database == null || database.isBlank()) database = "aetherpets";
-            if (username == null || username.isBlank()) username = "root";
-            if (password == null) password = "";
-            if (tablePrefix == null) tablePrefix = "aetherpets_";
-        }
-    }
 
     public static final class GeneralSettings {
         @Key("default-pet")

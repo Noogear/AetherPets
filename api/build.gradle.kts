@@ -3,9 +3,11 @@ plugins {
 }
 
 dependencies {
+    api(platform(libs.aether.bom))
+    api(libs.aether.packet)
     compileOnly("io.papermc.paper:paper-api:1.21.4-R0.1-SNAPSHOT")
-    compileOnly("com.github.retrooper:packetevents-spigot:2.14.0")
+    compileOnly(libs.packetevents.spigot)
 
     testImplementation("io.papermc.paper:paper-api:1.21.4-R0.1-SNAPSHOT")
-    testImplementation("com.github.retrooper:packetevents-spigot:2.14.0")
+    testImplementation(libs.packetevents.spigot)
 }

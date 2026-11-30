@@ -9,11 +9,11 @@ import com.aether.pets.api.navigation.TargetProvider;
 import com.aether.pets.api.pet.ActivePet;
 import com.aether.pets.appearance.EntityCapabilities;
 import com.aether.pets.appearance.ItemSpecConverter;
-import com.aether.pets.packet.MetadataContainer;
-import com.aether.pets.packet.MetadataSchemaRegistry;
+import com.aether.packet.MetadataContainer;
+import com.aether.packet.MetadataSchemaRegistry;
 import com.aether.pets.packet.VirtualEntityGroup;
 import com.aether.pets.pet.ActivePetImpl;
-import com.aether.pets.tracker.WorldSpatialGrid;
+import com.aether.packet.WorldSpatialGrid;
 import com.aether.common.math.FastTrig;
 import com.github.retrooper.packetevents.protocol.entity.pose.EntityPose;
 import com.github.retrooper.packetevents.protocol.entity.type.EntityType;
@@ -432,7 +432,7 @@ public final class ActionContextImpl implements ActionContext {
         if (fastPet != null) {
             worldId = fastPet.worldId();
             return worldId != null
-                ? spatialGrid.findNearestPlayerPos(worldId, pet.ownerUuid(), fastPet.renderX(), fastPet.renderY(), fastPet.renderZ(), radius)
+                ? spatialGrid.findNearestPlayerPos(worldId, pet.ownerUuid(), fastPet.renderX(), fastPet.renderY(), fastPet.renderZ(), radius).map(p -> new Vec3(p.x(), p.y(), p.z()))
                 : Optional.empty();
         }
         World world = pet.world();
@@ -443,7 +443,7 @@ public final class ActionContextImpl implements ActionContext {
             return Optional.empty();
         }
         Vec3 pos = pet.renderPosition();
-        return spatialGrid.findNearestPlayerPos(worldId, pet.ownerUuid(), pos.x(), pos.y(), pos.z(), radius);
+        return spatialGrid.findNearestPlayerPos(worldId, pet.ownerUuid(), pos.x(), pos.y(), pos.z(), radius).map(p -> new Vec3(p.x(), p.y(), p.z()));
     }
 
     @Override
