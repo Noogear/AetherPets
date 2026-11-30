@@ -6,7 +6,10 @@ import com.aether.config.view.ConfigSection;
 import com.aether.gui.item.GuiItemSpec;
 import com.aether.gui.item.GuiItems;
 import com.aether.gui.menu.GuiSharedCache;
+import com.aether.gui.menu.MenuAction;
 import com.aether.gui.menu.MenuIconSpec;
+import com.aether.gui.menu.MenuRegistry;
+import com.aether.gui.menu.MenuSession;
 import com.aether.gui.menu.MenuParser;
 import com.aether.gui.menu.MenuSpec;
 import com.aether.pets.api.pet.PetDefinition;
@@ -133,8 +136,18 @@ public final class PetMenuGui {
             }
         }
 
-        Item prevBtn = buildNavButton(page, -1, assets.prevSpec, assets.borderStack, assets.throttleMs, guiCfg.previousPage(), messages);
-        Item nextBtn = buildNavButton(page, +1, assets.nextSpec, assets.borderStack, assets.throttleMs, guiCfg.nextPage(), messages);
+        MenuRegistry navRegistry = new MenuRegistry()
+            .registerAction("page:prev", (click, ses) -> {
+                if (page.page().get() > 0) page.advance(-1);
+            })
+            .registerAction("page:next", (click, ses) -> {
+                int curIdx = page.page().get();
+                int total = Math.max(1, page.count().get());
+                if (curIdx + 1 < total) page.advance(1);
+            });
+
+        Item prevBtn = buildNavButton(page, -1, assets.menuSpec(), assets.prevSpec, assets.borderStack, assets.throttleMs, guiCfg.previousPage(), messages, navRegistry);
+        Item nextBtn = buildNavButton(page, +1, assets.menuSpec(), assets.nextSpec, assets.borderStack, assets.throttleMs, guiCfg.nextPage(), messages, navRegistry);
 
         Pane.Builder<NormalPane, ?> pane = Pane.builder(assets.structure)
             .addIngredient('#', assets.borderItem)
@@ -144,10 +157,12 @@ public final class PetMenuGui {
             .addIngredient('E', assets.enableBtn)
             .addIngredient('R', assets.randomBtn)
             .addIngredient('N', assets.nickBtn);
+        MenuAction.populateExtraIcons(pane, assets.menuSpec(), java.util.Set.of('#', '.', '<', '>', 'E', 'R', 'N'), MenuSession.EMPTY, navRegistry);
 
-        Window.builder(pane.build())
-            .setTitle(assets.title)
-            .open(player);
+        var winBuilder = Window.builder(pane.build())
+            .setTitle(assets.title);
+        MenuAction.applyWindowEvents(winBuilder, assets.menuSpec(), player, MenuSession.EMPTY, navRegistry);
+        winBuilder.open(player);
     }
 
     private static Item buildPetEntryItem(PetDefinition def, long throttleMs, AetherPetsRuntime runtime) {
@@ -164,9 +179,30 @@ public final class PetMenuGui {
                 ItemStack icon = ItemSpecConverter.toBukkit(def.displayItem(), viewer);
                 ItemMeta meta = icon.getItemMeta();
                 if (meta != null) {
-                    String nameExpr = isSelected ? def.displayName() + guiCfg.selectedSuffix() : def.displayName();
-                    meta.displayName(messages.deserialize(nameExpr));
-                    meta.lore(messages.deserializeLines(isSelected ? guiCfg.selectedLore() : guiCfg.availableLore()));
+                    MenuIconSpec dotIcon = cachedAssets != null && cachedAssets.menuSpec() != null ? cachedAssets.menuSpec().icon('.') : null;
+                    String suffix = isSelected ? guiCfg.selectedSuffix() : "";
+                    List<String> rawLore = isSelected ? guiCfg.selectedLore() : guiCfg.availableLore();
+                    if (dotIcon != null && dotIcon.display() != null && dotIcon.display().name() != null) {
+                        String tplName = dotIcon.display().name()
+                            .replace("{pet_name}", def.displayName())
+                            .replace("{selected_suffix}", suffix);
+                        meta.displayName(messages.deserialize(tplName));
+                    } else {
+                        meta.displayName(messages.deserialize(def.displayName() + suffix));
+                    }
+                    if (dotIcon != null && dotIcon.display() != null && !dotIcon.display().lore().isEmpty()) {
+                        List<String> expanded = new ArrayList<>();
+                        for (String line : dotIcon.display().lore()) {
+                            if (line.contains("{pet_lore}")) {
+                                expanded.addAll(rawLore);
+                            } else {
+                                expanded.add(line.replace("{pet_name}", def.displayName()).replace("{selected_suffix}", suffix));
+                            }
+                        }
+                        meta.lore(messages.deserializeLines(expanded));
+                    } else {
+                        meta.lore(messages.deserializeLines(rawLore));
+                    }
                     icon.setItemMeta(meta);
                 }
                 return icon;
@@ -175,7 +211,8 @@ public final class PetMenuGui {
             .addClickGuard(ItemGuards.throttle(throttleMs))
             .addClickHandler(click -> {
                 Player viewer = click.player();
-                runtime.petManagerImpl().switchPet(viewer, def.id()).thenAccept(ok -> {
+                MenuIconSpec dotIcon = cachedAssets != null && cachedAssets.menuSpec() != null ? cachedAssets.menuSpec().icon('.') : null;
+                Runnable doSwitch = () -> runtime.petManagerImpl().switchPet(viewer, def.id()).thenAccept(ok -> {
                     if (ok) {
                         runtime.scheduler().runForEntity(viewer, () -> {
                             runtime.messageService().send(viewer, "pet.switched", MessageService.unparsed("pet", def.id()));
@@ -183,6 +220,12 @@ public final class PetMenuGui {
                         }, null);
                     }
                 });
+                if (dotIcon != null && !dotIcon.actions().isEmpty()) {
+                    MenuRegistry petReg = new MenuRegistry().registerAction("switch_pet", (c, ses) -> doSwitch.run());
+                    MenuAction.executeIconActions(dotIcon, click, MenuSession.EMPTY, petReg);
+                } else {
+                    doSwitch.run();
+                }
             })
             .build();
     }
@@ -190,11 +233,13 @@ public final class PetMenuGui {
     private static Item buildNavButton(
         Page<Item> page,
         int delta,
+        @Nullable MenuSpec menuSpec,
         @Nullable GuiItemSpec iconSpec,
         ItemStack borderStack,
         long throttleMs,
         MainConfig.GuiButtonItem fallbackButton,
-        MessageService messages
+        MessageService messages,
+        MenuRegistry navRegistry
     ) {
         return Item.builder()
             .setItemProvider(ctx -> {
@@ -220,8 +265,12 @@ public final class PetMenuGui {
                 int curIdx = page.page().get();
                 int total = Math.max(1, page.count().get());
                 if ((delta < 0 && curIdx > 0) || (delta > 0 && curIdx + 1 < total)) {
-                    GuiItems.playClickSound(click.player(), iconSpec);
-                    page.advance(delta);
+                    MenuIconSpec navIcon = menuSpec != null ? menuSpec.icon(delta < 0 ? '<' : '>') : null;
+                    if (navIcon != null && !navIcon.actions().isEmpty()) {
+                        MenuAction.executeIconActions(navIcon, click, MenuSession.EMPTY, navRegistry);
+                    } else {
+                        page.advance(delta);
+                    }
                 }
             })
             .build();
@@ -260,17 +309,30 @@ public final class PetMenuGui {
                     boolean enabled = runtime.petManagerImpl().getUserData(viewer.getUniqueId())
                         .map(UserPetData::enabled).orElse(true);
                     MainConfig.GuiSettings cfg = runtime.pluginConfig().gui();
+                    if (enableSpec != null) {
+                        String st = runtime.messageService().raw(enabled ? "status.shown" : "status.hidden");
+                        return GuiItems.fromSpec(enableSpec, enabled ? Material.LIME_DYE : Material.GRAY_DYE,
+                            null, List.of(), false, viewer,
+                            Placeholder.parsed("status", st));
+                    }
                     return renderButton(runtime.messageService(), enabled ? cfg.toggleEnabled() : cfg.toggleDisabled());
                 })
                 .dependsOn(VIEWER_STATE, ctx -> ctx.player().getUniqueId())
                 .addClickGuard(ItemGuards.throttle(throttleMs))
                 .addClickHandler(click -> {
                     Player viewer = click.player();
-                    GuiItems.playClickSound(viewer, enableSpec);
-                    boolean current = runtime.petManagerImpl().getUserData(viewer.getUniqueId())
-                        .map(UserPetData::enabled).orElse(true);
-                    runtime.petManagerImpl().setEnabled(viewer, !current);
-                    markViewerDirty(viewer.getUniqueId());
+                    MenuIconSpec icon = menuSpec != null ? menuSpec.icon('E') : null;
+                    Runnable toggle = () -> {
+                        boolean current = runtime.petManagerImpl().getUserData(viewer.getUniqueId())
+                            .map(UserPetData::enabled).orElse(true);
+                        runtime.petManagerImpl().setEnabled(viewer, !current);
+                        markViewerDirty(viewer.getUniqueId());
+                    };
+                    if (icon != null && !icon.actions().isEmpty()) {
+                        MenuAction.executeIconActions(icon, click, MenuSession.EMPTY, new MenuRegistry().registerAction("toggle_enabled", (c, ses) -> toggle.run()));
+                    } else {
+                        toggle.run();
+                    }
                 })
                 .build();
 
@@ -281,21 +343,34 @@ public final class PetMenuGui {
                     boolean random = runtime.petManagerImpl().getUserData(viewer.getUniqueId())
                         .map(UserPetData::randomOnRespawn).orElse(false);
                     MainConfig.GuiSettings cfg = runtime.pluginConfig().gui();
+                    if (randomSpec != null) {
+                        String st = runtime.messageService().raw(random ? "status.shown" : "status.hidden");
+                        return GuiItems.fromSpec(randomSpec, random ? Material.ENDER_EYE : Material.ENDER_PEARL,
+                            null, List.of(), false, viewer,
+                            Placeholder.parsed("status", st));
+                    }
                     return renderButton(runtime.messageService(), random ? cfg.randomEnabled() : cfg.randomDisabled());
                 })
                 .dependsOn(VIEWER_STATE, ctx -> ctx.player().getUniqueId())
                 .addClickGuard(ItemGuards.throttle(throttleMs))
                 .addClickHandler(click -> {
                     Player viewer = click.player();
-                    if (!runtime.permissionService().hasPermission(viewer, "aetherpets.random")) {
-                        runtime.messageService().send(viewer, "common.no-permission");
-                        return;
+                    MenuIconSpec icon = menuSpec != null ? menuSpec.icon('R') : null;
+                    Runnable toggle = () -> {
+                        if (!runtime.permissionService().hasPermission(viewer, "aetherpets.random")) {
+                            runtime.messageService().send(viewer, "common.no-permission");
+                            return;
+                        }
+                        boolean current = runtime.petManagerImpl().getUserData(viewer.getUniqueId())
+                            .map(UserPetData::randomOnRespawn).orElse(false);
+                        runtime.petManagerImpl().setRandomOnRespawn(viewer, !current);
+                        markViewerDirty(viewer.getUniqueId());
+                    };
+                    if (icon != null && !icon.actions().isEmpty()) {
+                        MenuAction.executeIconActions(icon, click, MenuSession.EMPTY, new MenuRegistry().registerAction("random_pet", (c, ses) -> toggle.run()));
+                    } else {
+                        toggle.run();
                     }
-                    GuiItems.playClickSound(viewer, randomSpec);
-                    boolean current = runtime.petManagerImpl().getUserData(viewer.getUniqueId())
-                        .map(UserPetData::randomOnRespawn).orElse(false);
-                    runtime.petManagerImpl().setRandomOnRespawn(viewer, !current);
-                    markViewerDirty(viewer.getUniqueId());
                 })
                 .build();
 
@@ -310,6 +385,13 @@ public final class PetMenuGui {
                         : msg.raw("status.none");
                     boolean nickVisible = data != null && data.nicknameVisible();
                     String statusExpr = msg.raw(nickVisible ? "status.shown" : "status.hidden");
+                    if (nickSpec != null) {
+                        return GuiItems.fromSpec(
+                            nickSpec, Material.NAME_TAG, null, List.of(), false, viewer,
+                            Placeholder.parsed("nickname", nickname),
+                            Placeholder.parsed("status", statusExpr)
+                        );
+                    }
                     return renderButton(
                         msg,
                         runtime.pluginConfig().gui().nicknameButton(),
@@ -321,14 +403,8 @@ public final class PetMenuGui {
                 .addClickGuard(ItemGuards.throttle(throttleMs))
                 .addClickHandler(click -> {
                     Player viewer = click.player();
-                    GuiItems.playClickSound(viewer, nickSpec);
-                    ClickType clickType = click.clickType();
-                    if (clickType == ClickType.RIGHT || clickType == ClickType.SHIFT_RIGHT) {
-                        boolean vis = runtime.petManagerImpl().getUserData(viewer.getUniqueId())
-                            .map(UserPetData::nicknameVisible).orElse(false);
-                        runtime.petManagerImpl().setNicknameVisible(viewer, !vis);
-                        markViewerDirty(viewer.getUniqueId());
-                    } else {
+                    MenuIconSpec icon = menuSpec != null ? menuSpec.icon('N') : null;
+                    Runnable rename = () -> {
                         if (!runtime.permissionService().hasPermission(viewer, "aetherpets.rename")) {
                             runtime.messageService().send(viewer, "common.no-permission");
                             return;
@@ -336,6 +412,25 @@ public final class PetMenuGui {
                         runtime.beginRename(viewer);
                         click.window().close();
                         runtime.messageService().send(viewer, "pet.prompt-rename");
+                    };
+                    Runnable toggleVis = () -> {
+                        boolean vis = runtime.petManagerImpl().getUserData(viewer.getUniqueId())
+                            .map(UserPetData::nicknameVisible).orElse(false);
+                        runtime.petManagerImpl().setNicknameVisible(viewer, !vis);
+                        markViewerDirty(viewer.getUniqueId());
+                    };
+                    if (icon != null && !icon.actions().isEmpty()) {
+                        MenuRegistry reg = new MenuRegistry()
+                            .registerAction("rename_pet", (c, ses) -> rename.run())
+                            .registerAction("toggle_nickname_visible", (c, ses) -> toggleVis.run());
+                        MenuAction.executeIconActions(icon, click, MenuSession.EMPTY, reg);
+                    } else {
+                        ClickType clickType = click.clickType();
+                        if (clickType == ClickType.RIGHT || clickType == ClickType.SHIFT_RIGHT) {
+                            toggleVis.run();
+                        } else {
+                            rename.run();
+                        }
                     }
                 })
                 .build();
@@ -345,6 +440,7 @@ public final class PetMenuGui {
                 : messages.deserialize(guiCfg.title());
 
             cachedAssets = new CompiledSharedAssets(
+                menuSpec,
                 structure, pageSize, throttleMs, title,
                 borderStack, borderItem,
                 iconDisplay(menuSpec, '<'), iconDisplay(menuSpec, '>'),
@@ -404,6 +500,7 @@ public final class PetMenuGui {
     }
 
     private record CompiledSharedAssets(
+        @Nullable MenuSpec menuSpec,
         Structure structure,
         int pageSize,
         long throttleMs,

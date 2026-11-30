@@ -22,6 +22,17 @@ Icons:
       material: GRAY_STAINED_GLASS_PANE
       name: ' '
       hide-tooltip: true
+  .:
+    display:
+      name: '{pet_name}{selected_suffix}'
+      lore:
+      - '{pet_lore}'
+      material: head:{pet_texture}
+    actions:
+      all:
+      - 'sound: minecraft:ui.button.click'
+      - 'call: switch_pet'
+      - refresh
   <:
     display:
       material: ARROW
@@ -29,6 +40,7 @@ Icons:
     actions:
       all:
       - 'sound: minecraft:ui.button.click'
+      - 'page: prev'
   '>':
     display:
       material: ARROW
@@ -36,6 +48,7 @@ Icons:
     actions:
       all:
       - 'sound: minecraft:ui.button.click'
+      - 'page: next'
   R:
     display:
       material: ENDER_EYE
@@ -43,6 +56,7 @@ Icons:
     actions:
       all:
       - 'sound: minecraft:ui.button.click'
+      - 'call: random_pet'
   E:
     display:
       material: LIME_DYE
@@ -50,10 +64,17 @@ Icons:
     actions:
       all:
       - 'sound: minecraft:ui.button.click'
+      - 'call: toggle_enabled'
+      - refresh
   N:
     display:
       material: NAME_TAG
       name: <gold>自定义宠物昵称
     actions:
-      all:
+      left:
       - 'sound: minecraft:ui.button.click'
+      - 'call: rename_pet'
+      right:
+      - 'sound: minecraft:ui.button.click'
+      - 'call: toggle_nickname_visible'
+      - refresh
