@@ -178,7 +178,7 @@ public final class PetMenuGui {
                 runtime.petManagerImpl().switchPet(viewer, def.id()).thenAccept(ok -> {
                     if (ok) {
                         runtime.scheduler().runForEntity(viewer, () -> {
-                            runtime.messageService().send(viewer, "pet-switched", MessageService.unparsed("pet", def.id()));
+                            runtime.messageService().send(viewer, "pet.switched", MessageService.unparsed("pet", def.id()));
                             markViewerDirty(viewer.getUniqueId());
                         }, null);
                     }
@@ -288,7 +288,7 @@ public final class PetMenuGui {
                 .addClickHandler(click -> {
                     Player viewer = click.player();
                     if (!runtime.permissionService().hasPermission(viewer, "aetherpets.random")) {
-                        runtime.messageService().send(viewer, "no-permission");
+                        runtime.messageService().send(viewer, "common.no-permission");
                         return;
                     }
                     GuiItems.playClickSound(viewer, randomSpec);
@@ -307,9 +307,9 @@ public final class PetMenuGui {
                     UserPetData data = runtime.petManagerImpl().getUserData(viewer.getUniqueId()).orElse(null);
                     String nickname = data != null && data.nickname() != null && !data.nickname().isBlank()
                         ? data.nickname()
-                        : msg.raw("status-none");
+                        : msg.raw("status.none");
                     boolean nickVisible = data != null && data.nicknameVisible();
-                    String statusExpr = msg.raw(nickVisible ? "status-shown" : "status-hidden");
+                    String statusExpr = msg.raw(nickVisible ? "status.shown" : "status.hidden");
                     return renderButton(
                         msg,
                         runtime.pluginConfig().gui().nicknameButton(),
@@ -330,12 +330,12 @@ public final class PetMenuGui {
                         markViewerDirty(viewer.getUniqueId());
                     } else {
                         if (!runtime.permissionService().hasPermission(viewer, "aetherpets.rename")) {
-                            runtime.messageService().send(viewer, "no-permission");
+                            runtime.messageService().send(viewer, "common.no-permission");
                             return;
                         }
                         runtime.beginRename(viewer);
                         click.window().close();
-                        runtime.messageService().send(viewer, "prompt-rename");
+                        runtime.messageService().send(viewer, "pet.prompt-rename");
                     }
                 })
                 .build();

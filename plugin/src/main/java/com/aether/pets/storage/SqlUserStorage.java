@@ -43,7 +43,7 @@ public final class SqlUserStorage implements UserStorage {
             default -> DatabaseType.SQLITE;
         };
         this.isSqlite = type == DatabaseType.SQLITE;
-        String prefix = (settings.prefix() == null || settings.prefix().isBlank()) ? "aetherpets_" : settings.prefix();
+        String prefix = (settings.tablePrefix() == null || settings.tablePrefix().isBlank()) ? "aetherpets_" : settings.tablePrefix();
         String extraParams = isSqlite
             ? null
             : "useSSL=" + settings.useSsl()

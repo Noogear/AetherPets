@@ -31,14 +31,14 @@ class AetherConfigIntegrationTest {
         assertTrue(Files.exists(tempDir.resolve("lang/zh_CN.yml")));
         assertFalse(messages.lastDiagnostics().hasErrors());
 
-        Component switched = messages.message("pet-switched", MessageService.unparsed("pet", "allay"));
+        Component switched = messages.message("pet.switched", MessageService.unparsed("pet", "allay"));
         String plain = PlainTextComponentSerializer.plainText().serialize(switched);
         assertTrue(plain.contains("AetherPets"));
         assertTrue(plain.contains("allay"));
 
         // Static zero-placeholder messages should return the cached instance
-        Component cachedA = messages.message("pet-enabled");
-        Component cachedB = messages.message("pet-enabled");
+        Component cachedA = messages.message("pet.enabled");
+        Component cachedB = messages.message("pet.enabled");
         assertSame(cachedA, cachedB);
 
         ConfigDiagnostics recorded = new ConfigDiagnostics();

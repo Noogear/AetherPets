@@ -311,7 +311,7 @@ public final class AetherPetsCommand {
 
     private int openMenu(CommandSender sender) {
         if (!(sender instanceof Player player)) {
-            messages.send(sender, "player-only");
+            messages.send(sender, "common.player-only");
             return Command.SINGLE_SUCCESS;
         }
         new PetMenuGui(runtime, player, 0).open();
@@ -320,28 +320,28 @@ public final class AetherPetsCommand {
 
     private int handleSet(CommandSender sender, String petId) {
         if (!(sender instanceof Player player)) {
-            messages.send(sender, "player-only");
+            messages.send(sender, "common.player-only");
             return Command.SINGLE_SUCCESS;
         }
         Optional<PetDefinition> defOpt = petManager.getDefinition(petId);
         if (defOpt.isEmpty()) {
-            messages.send(sender, "pet-not-found", MessageService.unparsed("pet", petId));
+            messages.send(sender, "pet.not-found", MessageService.unparsed("pet", petId));
             return Command.SINGLE_SUCCESS;
         }
         PetDefinition def = defOpt.get();
         if (!permissions.hasPermission(player, def.permission())) {
-            messages.send(sender, "pet-no-permission", MessageService.unparsed("pet", def.id()));
+            messages.send(sender, "pet.no-permission", MessageService.unparsed("pet", def.id()));
             return Command.SINGLE_SUCCESS;
         }
         String worldName = player.getWorld().getName();
         if (petManager.pluginConfig().settings().normalizedBlacklist().contains(worldName.toLowerCase(Locale.ROOT))) {
-            messages.send(sender, "pet-world-blacklisted", MessageService.unparsed("world", worldName));
+            messages.send(sender, "pet.world-blacklisted", MessageService.unparsed("world", worldName));
             return Command.SINGLE_SUCCESS;
         }
         petManager.switchPet(player, def.id()).thenAccept(ok -> {
             if (ok) {
                 scheduler.runForEntity(player, () ->
-                    messages.send(player, "pet-switched", MessageService.unparsed("pet", def.id())), null);
+                    messages.send(player, "pet.switched", MessageService.unparsed("pet", def.id())), null);
             }
         });
         return Command.SINGLE_SUCCESS;
@@ -349,78 +349,78 @@ public final class AetherPetsCommand {
 
     private int handleToggle(CommandSender sender, Boolean explicitState) {
         if (!(sender instanceof Player player)) {
-            messages.send(sender, "player-only");
+            messages.send(sender, "common.player-only");
             return Command.SINGLE_SUCCESS;
         }
         boolean current = petManager.getUserData(player.getUniqueId()).map(d -> d.enabled()).orElse(true);
         boolean next = explicitState != null ? explicitState : !current;
         petManager.setEnabled(player, next);
-        messages.send(player, next ? "pet-enabled" : "pet-disabled");
+        messages.send(player, next ? "pet.enabled" : "pet.disabled");
         return Command.SINGLE_SUCCESS;
     }
 
     private int handleRename(CommandSender sender, String nickname) {
         if (!(sender instanceof Player player)) {
-            messages.send(sender, "player-only");
+            messages.send(sender, "common.player-only");
             return Command.SINGLE_SUCCESS;
         }
         int maxLen = petManager.pluginConfig().settings().maxNicknameLength();
         if (nickname.length() > maxLen) {
-            messages.send(sender, "pet-rename-too-long", MessageService.unparsed("max", String.valueOf(maxLen)));
+            messages.send(sender, "pet.rename-too-long", MessageService.unparsed("max", String.valueOf(maxLen)));
             return Command.SINGLE_SUCCESS;
         }
         petManager.setNickname(player, nickname);
-        messages.send(player, "pet-renamed", MessageService.unparsed("nickname", nickname));
+        messages.send(player, "pet.renamed", MessageService.unparsed("nickname", nickname));
         return Command.SINGLE_SUCCESS;
     }
 
     private int handleNametag(CommandSender sender, Boolean explicitState) {
         if (!(sender instanceof Player player)) {
-            messages.send(sender, "player-only");
+            messages.send(sender, "common.player-only");
             return Command.SINGLE_SUCCESS;
         }
         boolean current = petManager.getUserData(player.getUniqueId()).map(d -> d.nicknameVisible()).orElse(false);
         boolean next = explicitState != null ? explicitState : !current;
         petManager.setNicknameVisible(player, next);
-        messages.send(player, next ? "nametag-shown" : "nametag-hidden");
+        messages.send(player, next ? "pet.nametag-shown" : "pet.nametag-hidden");
         return Command.SINGLE_SUCCESS;
     }
 
     private int handleRandom(CommandSender sender, Boolean explicitState) {
         if (!(sender instanceof Player player)) {
-            messages.send(sender, "player-only");
+            messages.send(sender, "common.player-only");
             return Command.SINGLE_SUCCESS;
         }
         boolean current = petManager.getUserData(player.getUniqueId()).map(d -> d.randomOnRespawn()).orElse(false);
         boolean next = explicitState != null ? explicitState : !current;
         petManager.setRandomOnRespawn(player, next);
-        messages.send(player, next ? "random-enabled" : "random-disabled");
+        messages.send(player, next ? "pet.random-enabled" : "pet.random-disabled");
         return Command.SINGLE_SUCCESS;
     }
 
     private int handleAction(CommandSender sender, String actionId) {
         if (!(sender instanceof Player player)) {
-            messages.send(sender, "player-only");
+            messages.send(sender, "common.player-only");
             return Command.SINGLE_SUCCESS;
         }
         Optional<ActivePet> petOpt = petManager.getActivePet(player.getUniqueId());
         if (petOpt.isEmpty()) {
-            messages.send(sender, "no-active-pet");
+            messages.send(sender, "pet.no-active");
             return Command.SINGLE_SUCCESS;
         }
         ActivePet pet = petOpt.get();
         if (actionId.equalsIgnoreCase("stop")) {
             pet.actionMachine().stopCurrent();
-            messages.send(sender, "action-stopped");
+            messages.send(sender, "action.stopped");
             return Command.SINGLE_SUCCESS;
         }
         var actionOpt = actionRegistry.createForEntity(actionId, pet.appearance().entityType());
         if (actionOpt.isEmpty()) {
-            messages.send(sender, "action-not-found", MessageService.unparsed("action", actionId));
+            messages.send(sender, "action.not-found", MessageService.unparsed("action", actionId));
             return Command.SINGLE_SUCCESS;
         }
         boolean started = pet.playAction(actionOpt.get());
-        messages.send(player, started ? "action-started" : "action-blocked", MessageService.unparsed("action", actionId));
+        messages.send(player, started ? "action.started" : "action.blocked", MessageService.unparsed("action", actionId));
         return Command.SINGLE_SUCCESS;
     }
 
@@ -434,14 +434,14 @@ public final class AetherPetsCommand {
                     .map(p -> p.appearance().entityType())
                     .orElse(null);
                 if (targetType == null) {
-                    messages.send(sender, "no-active-pet");
+                    messages.send(sender, "pet.no-active");
                     return Command.SINGLE_SUCCESS;
                 }
             }
         } else {
             targetType = resolveEntityOrPet(targetArg);
             if (targetType == null) {
-                messages.send(sender, "action-test-unsupported", MessageService.unparsed("entity", targetArg));
+                messages.send(sender, "action.test-unsupported", MessageService.unparsed("entity", targetArg));
                 return Command.SINGLE_SUCCESS;
             }
         }
@@ -501,7 +501,7 @@ public final class AetherPetsCommand {
             }
         }
         sendActionListLine(sender, "主人姿态联动", reactSb.toString());
-        messages.send(sender, "action-list-footer");
+        messages.send(sender, "action.list-footer");
         return Command.SINGLE_SUCCESS;
     }
 
@@ -534,18 +534,18 @@ public final class AetherPetsCommand {
 
     private int handleActionTest(CommandSender sender, String entityArg, String actionOrAll) {
         if (!(sender instanceof Player player)) {
-            messages.send(sender, "player-only");
+            messages.send(sender, "common.player-only");
             return Command.SINGLE_SUCCESS;
         }
         boolean baby = hasBabySuffix(entityArg);
         EntityType entityType = resolveEntityOrPet(entityArg);
         if (entityType == null || !runtime.schemaRegistry().isEntitySupported(entityType)) {
-            messages.send(sender, "action-test-unsupported", MessageService.unparsed("entity", entityArg));
+            messages.send(sender, "action.test-unsupported", MessageService.unparsed("entity", entityArg));
             return Command.SINGLE_SUCCESS;
         }
         boolean showcaseAll = actionOrAll.equalsIgnoreCase("all");
         if (!showcaseAll && actionRegistry.createForEntity(actionOrAll, entityType).isEmpty()) {
-            messages.send(sender, "action-not-found", MessageService.unparsed("action", actionOrAll));
+            messages.send(sender, "action.not-found", MessageService.unparsed("action", actionOrAll));
             return Command.SINGLE_SUCCESS;
         }
 
@@ -579,18 +579,18 @@ public final class AetherPetsCommand {
 
     private int handleActionRestore(CommandSender sender) {
         if (!(sender instanceof Player player)) {
-            messages.send(sender, "player-only");
+            messages.send(sender, "common.player-only");
             return Command.SINGLE_SUCCESS;
         }
         petManager.restorePersistedPet(player).thenRun(() ->
-            scheduler.runForEntity(player, () -> messages.send(player, "action-restored"), null)
+            scheduler.runForEntity(player, () -> messages.send(player, "action.restored"), null)
         );
         return Command.SINGLE_SUCCESS;
     }
 
     private int handleEquipClear(CommandSender sender) {
         if (!(sender instanceof Player player)) {
-            messages.send(sender, "player-only");
+            messages.send(sender, "common.player-only");
             return Command.SINGLE_SUCCESS;
         }
         ActivePet pet = petManager.getActivePet(player.getUniqueId()).orElse(null);
@@ -600,13 +600,13 @@ public final class AetherPetsCommand {
             pet,
             runtime.pluginConfig().interaction().equipMode()
         );
-        messages.send(player, "pet-equip-cleared");
+        messages.send(player, "pet.equip-cleared");
         return Command.SINGLE_SUCCESS;
     }
 
     private int handleList(CommandSender sender) {
         Collection<PetDefinition> pets = petManager.getDefinitions();
-        messages.send(sender, "list-header", MessageService.unparsed("count", String.valueOf(pets.size())));
+        messages.send(sender, "list.header", MessageService.unparsed("count", String.valueOf(pets.size())));
         for (PetDefinition def : pets) {
             messages.send(
                 sender,
@@ -622,11 +622,11 @@ public final class AetherPetsCommand {
     private int handleInfo(CommandSender sender, String petId) {
         Optional<PetDefinition> defOpt = petManager.getDefinition(petId);
         if (defOpt.isEmpty()) {
-            messages.send(sender, "pet-not-found", MessageService.unparsed("pet", petId));
+            messages.send(sender, "pet.not-found", MessageService.unparsed("pet", petId));
             return Command.SINGLE_SUCCESS;
         }
         PetDefinition def = defOpt.get();
-        messages.send(sender, "info-header", MessageService.unparsed("id", def.id()));
+        messages.send(sender, "info.header", MessageService.unparsed("id", def.id()));
         sendInfoLine(sender, "实体类型 (entity)", def.appearanceSpec().entityTypeName());
         sendInfoLine(sender, "外观引擎 (type)", def.appearanceSpec().appearanceType());
         AppearanceRegistryImpl.resolveEntityTypeOptional(def.appearanceSpec().entityTypeName()).ifPresent(type -> {
@@ -644,7 +644,7 @@ public final class AetherPetsCommand {
         sendInfoLine(sender, "权限节点 (permission)", def.permission() != null ? def.permission() : "-");
         sendInfoLine(sender, "允许交互 (interact)", String.valueOf(def.interactable()));
         sendInfoLine(sender, "待机动作 (idle)", def.idleActions().isEmpty() ? "-" : String.join(", ", def.idleActions()));
-        messages.send(sender, "info-footer");
+        messages.send(sender, "info.footer");
         return Command.SINGLE_SUCCESS;
     }
 
@@ -658,9 +658,9 @@ public final class AetherPetsCommand {
     }
 
     private int handleSave(CommandSender sender) {
-        messages.send(sender, "save-started");
+        messages.send(sender, "common.save-started");
         petManager.flushDirtyAsync().thenAccept(count ->
-            messages.send(sender, "save-finished", MessageService.unparsed("count", String.valueOf(count)))
+            messages.send(sender, "common.save-finished", MessageService.unparsed("count", String.valueOf(count)))
         );
         return Command.SINGLE_SUCCESS;
     }
@@ -679,9 +679,9 @@ public final class AetherPetsCommand {
                     }
                 }
                 if (!msgRes.success() || !cfgReport.success()) {
-                    messages.send(sender, "reload-partial-failure");
+                    messages.send(sender, "common.reload-partial-failure");
                 } else {
-                    messages.send(sender, "reload-success",
+                    messages.send(sender, "common.reload-success",
                         MessageService.unparsed("count", String.valueOf(cfgReport.petCount())));
                 }
             };
@@ -696,7 +696,7 @@ public final class AetherPetsCommand {
 
     private int handleDebug(CommandSender sender) {
         PetEventLoopGroup loops = runtime.eventLoops();
-        messages.send(sender, "debug-header");
+        messages.send(sender, "debug.header");
         messages.send(
             sender,
             "debug-summary",
@@ -729,7 +729,7 @@ public final class AetherPetsCommand {
             petManager.getActivePet(player.getUniqueId()).ifPresent(pet -> {
                 String actionName = pet.actionMachine().getCurrentAction()
                     .map(a -> a.id())
-                    .orElse(messages.raw("status-none"));
+                    .orElse(messages.raw("status.none"));
                 messages.send(
                     sender,
                     "debug-pet-detail",
@@ -743,7 +743,7 @@ public final class AetherPetsCommand {
                 );
             });
         }
-        messages.send(sender, "debug-footer");
+        messages.send(sender, "debug.footer");
         return Command.SINGLE_SUCCESS;
     }
 }

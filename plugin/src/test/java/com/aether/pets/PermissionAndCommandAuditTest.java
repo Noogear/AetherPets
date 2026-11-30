@@ -12,7 +12,7 @@ import com.aether.pets.config.MainConfig;
 import com.aether.pets.config.PluginConfig;
 import com.aether.pets.packet.MetadataSchemaRegistry;
 import com.aether.pets.packet.VirtualEntity;
-import com.aether.pets.hook.LuckPermsBridge;
+import com.aether.hook.permission.LuckPermsBridge;
 import com.aether.pets.hook.PermissionService;
 import com.aether.common.math.FastTrig;
 import com.github.retrooper.packetevents.manager.server.ServerVersion;

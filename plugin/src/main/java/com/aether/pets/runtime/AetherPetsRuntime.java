@@ -25,7 +25,7 @@ import com.aether.pets.interaction.PacketInteractionRouter;
 import com.aether.packet.EntityIdAllocator;
 import com.aether.pets.packet.MetadataSchemaRegistry;
 import com.aether.packet.PacketDispatcher;
-import com.aether.pets.hook.LuckPermsBridge;
+import com.aether.hook.permission.LuckPermsBridge;
 import com.aether.pets.hook.PermissionService;
 import com.aether.pets.pet.PetManagerImpl;
 import com.aether.pets.runtime.OwnerStateBuffer;

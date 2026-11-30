@@ -1,5 +1,7 @@
 package com.aether.pets.hook;
 
+import com.aether.hook.permission.LuckPermsBridge;
+
 import com.aether.pets.api.pet.PetDefinition;
 import com.aether.pets.config.MainConfig;
 import org.bukkit.command.CommandSender;

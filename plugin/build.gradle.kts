@@ -1,3 +1,5 @@
+import com.github.jengelman.gradle.plugins.shadow.tasks.ShadowJar
+
 plugins {
     id("com.gradleup.shadow")
 }
@@ -40,9 +42,12 @@ tasks.named<Jar>("jar") {
     archiveClassifier.set("plain")
 }
 
-tasks.named<com.github.jengelman.gradle.plugins.shadow.tasks.ShadowJar>("shadowJar") {
+tasks.named<ShadowJar>("shadowJar") {
     archiveBaseName.set("AetherPets")
-    archiveClassifier.set("")
+    archiveClassifier.set("full")
+    exclude("com/aether/pets/loader/**")
+    exclude("META-INF/maven/**")
+    exclude("META-INF/*.SF", "META-INF/*.DSA", "META-INF/*.RSA", "module-info.class")
     dependencies {
         exclude(dependency("org.yaml:snakeyaml"))
     }
@@ -53,6 +58,49 @@ tasks.named<com.github.jengelman.gradle.plugins.shadow.tasks.ShadowJar>("shadowJ
     }
 }
 
+val generateSlimResources = tasks.register("generateSlimResources") {
+    val inputYml = file("src/main/resources/paper-plugin.yml")
+    val outDir = layout.buildDirectory.dir("generated/slim-resources")
+    val ver = project.version.toString()
+    inputs.file(inputYml)
+    inputs.property("version", ver)
+    outputs.dir(outDir)
+    doLast {
+        val targetDir = outDir.get().asFile
+        targetDir.mkdirs()
+        val content = inputYml.readText(Charsets.UTF_8)
+            .replace("\${version}", ver)
+            .replace(
+                "main: com.aether.pets.AetherPetsPlugin",
+                "main: com.aether.pets.AetherPetsPlugin\nloader: com.aether.pets.loader.AetherPetsLoader"
+            )
+        targetDir.resolve("paper-plugin.yml").writeText(content, Charsets.UTF_8)
+    }
+}
+
+val slimShadowJar = tasks.register<ShadowJar>("slimShadowJar") {
+    dependsOn(generateSlimResources, tasks.named("classes"))
+    archiveBaseName.set("AetherPets")
+    archiveClassifier.set("slim")
+    from(sourceSets.main.get().output) {
+        exclude("paper-plugin.yml")
+    }
+    from(generateSlimResources)
+    configurations = listOf(project.configurations.runtimeClasspath.get())
+    exclude("META-INF/maven/**")
+    exclude("META-INF/*.SF", "META-INF/*.DSA", "META-INF/*.RSA", "module-info.class")
+    dependencies {
+        include(project(":api"))
+        include(dependency("com.aether:.*"))
+        include(dependency("net.momirealms:sparrow-ui:.*"))
+        exclude(dependency("org.yaml:snakeyaml"))
+    }
+    listOf("config", "common", "runtime", "database", "packet", "hook", "command", "gui").forEach { pkg ->
+        relocate("net.momirealms.sparrow.ui", "com.aether.pets.libs.sparrow.ui")
+    relocate("com.aether.$pkg", "com.aether.pets.libs.aether.$pkg")
+    }
+}
+
 tasks.named("assemble") {
-    dependsOn(tasks.named("shadowJar"))
+    dependsOn(tasks.named("shadowJar"), slimShadowJar)
 }

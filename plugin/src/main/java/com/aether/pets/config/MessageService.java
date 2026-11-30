@@ -7,6 +7,7 @@ import com.aether.config.core.ReloadResult;
 import com.aether.config.core.ResourceProvider;
 import com.aether.config.diagnostic.ConfigDiagnostics;
 import com.aether.config.paper.AetherMessageService;
+import com.aether.config.paper.MessageBundle;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.minimessage.tag.resolver.TagResolver;
 import org.bukkit.command.CommandSender;
@@ -14,14 +15,16 @@ import org.jetbrains.annotations.Nullable;
 
 import java.nio.file.Path;
 import java.util.List;
+import java.util.Locale;
+import java.util.concurrent.ConcurrentHashMap;
 
 /**
- * Plugin localization facade backed by {@link AetherMessageService}.
+ * Plugin localization facade backed by {@link AetherMessageService} and {@link MessageBundle}.
  */
 public final class MessageService {
 
     private final AetherMessageService<MessagesConfig> delegate;
-    private final java.util.concurrent.ConcurrentHashMap<String, Component> staticCache = new java.util.concurrent.ConcurrentHashMap<>();
+    private final ConcurrentHashMap<String, Component> staticCache = new ConcurrentHashMap<>();
 
     public MessageService() {
         this.delegate = new AetherMessageService<>(
@@ -46,6 +49,10 @@ public final class MessageService {
     ) {
         AetherDataLayout layout = AetherDataLayout.of(dataDirectory);
         String resolved = AetherDataLayout.normalizeLocale(locale);
+        MessageBundle bundle = MessageBundle.builder(configManager, layout.langDir())
+            .defaultLocale(Locale.forLanguageTag(resolved.replace('_', '-')))
+            .defaults(resourceProvider, "lang/zh_CN.yml", "lang/en_US.yml")
+            .load();
         this.delegate = new AetherMessageService<>(
             configManager,
             layout.langFile(resolved),
@@ -55,7 +62,10 @@ public final class MessageService {
             MessagesConfig.DEFAULT,
             MessagesConfig::toMap,
             MessagesConfig::prefix
-        );
+        )
+            .attachBundle(bundle)
+            .skipPrefixWhen(k -> k.startsWith("list.") || k.startsWith("info.")
+                || k.startsWith("debug.") || k.startsWith("action.list-"));
     }
 
     public ReloadResult<MessagesConfig> reload() {
@@ -69,6 +79,10 @@ public final class MessageService {
 
     public @Nullable ConfigHandle<MessagesConfig> handle() {
         return delegate.handle();
+    }
+
+    public @Nullable MessageBundle bundle() {
+        return delegate.bundle();
     }
 
     public void setPrefix(@Nullable String prefix) {

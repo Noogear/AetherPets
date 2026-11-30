@@ -115,20 +115,13 @@ public record MessagesConfig(
     public Map<String, String> toMap() {
         Map<String, String> out = new LinkedHashMap<>();
         out.put("prefix", prefix);
-        common.forEach((k, v) -> { out.put("common." + k, v); out.put(k, v); });
-        pet.forEach((k, v) -> {
-            out.put("pet." + k, v);
-            switch (k) {
-                case "no-active" -> out.put("no-active-pet", v);
-                case "nametag-shown", "nametag-hidden", "random-enabled", "random-disabled", "prompt-rename", "rename-cancelled" -> out.put(k, v);
-                default -> out.put("pet-" + k, v);
-            }
-        });
-        action.forEach((k, v) -> { out.put("action." + k, v); out.put("action-" + k, v); });
-        list.forEach((k, v) -> { out.put("list." + k, v); out.put("list-" + k, v); });
-        info.forEach((k, v) -> { out.put("info." + k, v); out.put("info-" + k, v); });
-        debug.forEach((k, v) -> { out.put("debug." + k, v); out.put("debug-" + k, v); });
-        status.forEach((k, v) -> { out.put("status." + k, v); out.put("status-" + k, v); });
+        common.forEach((k, v) -> out.put("common." + k, v));
+        pet.forEach((k, v) -> out.put("pet." + k, v));
+        action.forEach((k, v) -> out.put("action." + k, v));
+        list.forEach((k, v) -> out.put("list." + k, v));
+        info.forEach((k, v) -> out.put("info." + k, v));
+        debug.forEach((k, v) -> out.put("debug." + k, v));
+        status.forEach((k, v) -> out.put("status." + k, v));
         return Map.copyOf(out);
     }
 

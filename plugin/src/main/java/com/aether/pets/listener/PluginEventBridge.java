@@ -196,16 +196,16 @@ public final class PluginEventBridge implements Listener {
         runtime.scheduler().runForEntity(player, () -> {
             MessageService messages = runtime.messageService();
             if (text.equalsIgnoreCase("cancel")) {
-                messages.send(player, "rename-cancelled");
+                messages.send(player, "pet.rename-cancelled");
                 return;
             }
             int maxLen = runtime.pluginConfig().settings().maxNicknameLength();
             if (text.length() > maxLen) {
-                messages.send(player, "pet-rename-too-long", MessageService.unparsed("max", String.valueOf(maxLen)));
+                messages.send(player, "pet.rename-too-long", MessageService.unparsed("max", String.valueOf(maxLen)));
                 return;
             }
             runtime.petManagerImpl().setNickname(player, text);
-            messages.send(player, "pet-renamed", MessageService.unparsed("nickname", text));
+            messages.send(player, "pet.renamed", MessageService.unparsed("nickname", text));
         }, null);
     }
 }

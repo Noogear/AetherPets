@@ -66,7 +66,7 @@ public final class DefaultInteractionHandlers {
                     }
                     clearEquippedItems(runtime, owner, pet, settings.equipMode());
                     owner.playSound(owner.getLocation(), Sound.ENTITY_SHEEP_SHEAR, 0.7f, 1.2f);
-                    runtime.messageService().send(owner, "pet-equip-cleared");
+                    runtime.messageService().send(owner, "pet.equip-cleared");
                     return true;
                 }
 

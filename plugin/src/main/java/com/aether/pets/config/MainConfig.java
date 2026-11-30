@@ -173,8 +173,6 @@ public record MainConfig(
         @Default("1200")
         long autoSaveIntervalTicks
     ) {
-        public String prefix() { return tablePrefix; }
-
         public static final DatabaseSettings DEFAULT = new DatabaseSettings(
             DatabaseType.YAML, "localhost", 3306, "aetherpets", "root", "password",
             "aetherpets_", false, true, 8, 1200L
