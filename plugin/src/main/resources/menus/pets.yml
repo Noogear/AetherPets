@@ -1,54 +1,59 @@
 # AetherPets 菜单配置 (pets) - Aether 声明式 YAML 格式
-Title: '<gradient:#38bdf8:#c084fc>AetherPets</gradient> <dark_gray>» <white>宠物仓库'
+Title: <gradient:#38bdf8:#c084fc>AetherPets</gradient> <dark_gray>» <white>宠物仓库
 Title-Update: 0
-
 Options:
   Min-Click-Delay: 100
   Shared-Pane: false
-
-
 Events:
   Open:
-    - 'sound: minecraft:block.chest.open'
+  - 'sound: minecraft:block.chest.open'
   Close:
-    - 'sound: minecraft:block.chest.close'
-
+  - 'sound: minecraft:block.chest.close'
 Layout:
-  - '`#########`'
-  - '`#.......#`'
-  - '`#.......#`'
-  - '`#.......#`'
-  - '`#.......#`'
-  - '`<#R#E#N#>`'
-
+- '`#########`'
+- '`#.......#`'
+- '`#.......#`'
+- '`#.......#`'
+- '`#.......#`'
+- '`<#R#E#N#>`'
 Icons:
   '#':
     display:
       material: GRAY_STAINED_GLASS_PANE
       name: ' '
       hide-tooltip: true
-  '<':
+  <:
     display:
       material: ARROW
-      name: '<yellow>◀ 上一页 <gray>({current}/{total})'
-      click-sound: 'minecraft:ui.button.click'
+      name: <yellow>◀ 上一页 <gray>({current}/{total})
+    actions:
+      all:
+      - 'sound: minecraft:ui.button.click'
   '>':
     display:
       material: ARROW
-      name: '<yellow>下一页 ▶ <gray>({current}/{total})'
-      click-sound: 'minecraft:ui.button.click'
+      name: <yellow>下一页 ▶ <gray>({current}/{total})
+    actions:
+      all:
+      - 'sound: minecraft:ui.button.click'
   R:
     display:
       material: ENDER_EYE
-      name: '<aqua>复活随机切换宠物'
-      click-sound: 'minecraft:ui.button.click'
+      name: <aqua>复活随机切换宠物
+    actions:
+      all:
+      - 'sound: minecraft:ui.button.click'
   E:
     display:
       material: LIME_DYE
-      name: '<green>宠物显示开关'
-      click-sound: 'minecraft:ui.button.click'
+      name: <green>宠物显示开关
+    actions:
+      all:
+      - 'sound: minecraft:ui.button.click'
   N:
     display:
       material: NAME_TAG
-      name: '<gold>自定义宠物昵称'
-      click-sound: 'minecraft:ui.button.click'
+      name: <gold>自定义宠物昵称
+    actions:
+      all:
+      - 'sound: minecraft:ui.button.click'
