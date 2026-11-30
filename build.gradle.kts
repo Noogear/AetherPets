@@ -6,7 +6,7 @@ plugins {
 }
 
 allprojects {
-    group = "com.aetherpets"
+    group = "com.aether.pets"
     version = providers.gradleProperty("version").orElse("1.0.0").get()
 
     repositories {
