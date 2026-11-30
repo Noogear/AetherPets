@@ -172,12 +172,15 @@ public final class AetherPetsCommand {
                 .executes(ctx -> handleReload(ctx.getSource().getSender())))
             .then(Commands.literal("debug")
                 .requires(src -> permissions.hasPermission(src.getSender(), "aetherpets.debug"))
+                .executes(ctx -> handleDebug(ctx.getSource().getSender())))
+            .then(Commands.literal("status")
+                .requires(src -> permissions.hasPermission(src.getSender(), "aetherpets.debug"))
                 .executes(ctx -> handleDebug(ctx.getSource().getSender())));
 
         commands.register(
             root.build(),
             "AetherPets 主命令与管理指令",
-            List.of("apets", "pets")
+            List.of("pet", "pets", "ap", "apets")
         );
     }
 

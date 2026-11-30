@@ -1,10 +1,10 @@
-Title: '<#38bdf8><bold>AetherPets <gray>» <white>宠物仓库'
+title: '<gradient:#38bdf8:#c084fc>AetherPets</gradient> <dark_gray>» <white>宠物仓库'
 
-Options:
-  Min-Click-Delay: 120
-  Shared-Pane: false
+options:
+  min-click-delay: 100
+  shared-pane: false
 
-Layout:
+layout:
   - '#########'
   - '#.......#'
   - '#.......#'
@@ -12,7 +12,7 @@ Layout:
   - '#.......#'
   - '<#R#E#N#>'
 
-Icons:
+icons:
   '#':
     display:
       material: GRAY_STAINED_GLASS_PANE
@@ -21,12 +21,12 @@ Icons:
   '<':
     display:
       material: ARROW
-      name: '<yellow>« 上一页 <gray>({current}/{total})'
+      name: '<yellow>◀ 上一页 <gray>({current}/{total})'
       click-sound: 'minecraft:ui.button.click'
   '>':
     display:
       material: ARROW
-      name: '<yellow>下一页 » <gray>({current}/{total})'
+      name: '<yellow>下一页 ▶ <gray>({current}/{total})'
       click-sound: 'minecraft:ui.button.click'
   R:
     display:

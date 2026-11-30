@@ -77,9 +77,9 @@ public final class MessageService {
             return Component.empty();
         }
         if (placeholders == null || placeholders.length == 0) {
-            return staticCache.computeIfAbsent(key, ignored -> delegate.deserializeUi(raw));
+            return staticCache.computeIfAbsent(key, ignored -> delegate.render(key));
         }
-        return delegate.deserializeUi(raw, placeholders);
+        return delegate.render(key, placeholders);
     }
 
     public void send(CommandSender sender, String key, TagResolver... placeholders) {

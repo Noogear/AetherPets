@@ -118,7 +118,7 @@ nametag:
   marker-y-offset: 0.65
 
 gui:
-  title: '<gradient:#38bdf8:#a855f7><bold>AetherPets</bold></gradient> <dark_gray>|</dark_gray> <gray>宠物菜单'
+  title: '<gradient:#38bdf8:#c084fc>AetherPets</gradient> <dark_gray>|</dark_gray> <gray>宠物菜单'
   selected-suffix: ' <green>✔</green>'
   selected-lore:
     - '<green>▶ 当前已启用此宠物'
@@ -143,12 +143,12 @@ gui:
     lore: []
   toggle-enabled:
     material: LIME_DYE
-    name: '<green>宠物状态: <bold>已开启</bold>'
+    name: '<green>宠物状态: 已开启'
     lore:
       - '<gray>点击临时隐藏当前宠物'
   toggle-disabled:
     material: RED_DYE
-    name: '<red>宠物状态: <bold>已隐藏</bold>'
+    name: '<red>宠物状态: 已隐藏'
     lore:
       - '<gray>点击重新召唤当前宠物'
   random-enabled:

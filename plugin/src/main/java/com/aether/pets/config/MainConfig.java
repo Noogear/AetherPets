@@ -615,8 +615,8 @@ public record MainConfig(
 
     public static final class GuiSettings {
         @Comment("宠物菜单标题（支持 MiniMessage）")
-        @Default("<gradient:#38bdf8:#a855f7><bold>AetherPets</bold></gradient> <dark_gray>|</dark_gray> <gray>宠物菜单")
-        private String title = "<gradient:#38bdf8:#a855f7><bold>AetherPets</bold></gradient> <dark_gray>|</dark_gray> <gray>宠物菜单";
+        @Default("<gradient:#38bdf8:#c084fc>AetherPets</gradient> <dark_gray>|</dark_gray> <gray>宠物菜单")
+        private String title = "<gradient:#38bdf8:#c084fc>AetherPets</gradient> <dark_gray>|</dark_gray> <gray>宠物菜单";
 
         @Key("selected-suffix")
         @Default(" <green>✔</green>")
@@ -642,14 +642,14 @@ public record MainConfig(
         @Key("toggle-enabled")
         private GuiButtonItem toggleEnabled = GuiButtonItem.of(
             Material.LIME_DYE,
-            "<green>宠物状态: <bold>已开启</bold>",
+            "<green>宠物状态: 已开启",
             List.of("<gray>点击临时隐藏当前宠物")
         );
 
         @Key("toggle-disabled")
         private GuiButtonItem toggleDisabled = GuiButtonItem.of(
             Material.RED_DYE,
-            "<red>宠物状态: <bold>已隐藏</bold>",
+            "<red>宠物状态: 已隐藏",
             List.of("<gray>点击重新召唤当前宠物")
         );
 
@@ -683,7 +683,7 @@ public record MainConfig(
 
         @PostLoad
         void freeze() {
-            if (title == null) title = "<gradient:#38bdf8:#a855f7><bold>AetherPets</bold></gradient> <dark_gray>|</dark_gray> <gray>宠物菜单";
+            if (title == null) title = "<gradient:#38bdf8:#c084fc>AetherPets</gradient> <dark_gray>|</dark_gray> <gray>宠物菜单";
             if (selectedSuffix == null) selectedSuffix = " <green>✔</green>";
             selectedLore = selectedLore == null ? List.of() : List.copyOf(selectedLore);
             availableLore = availableLore == null ? List.of() : List.copyOf(availableLore);
