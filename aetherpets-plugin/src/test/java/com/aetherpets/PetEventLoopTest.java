@@ -127,19 +127,22 @@ class PetEventLoopTest {
     void shardedEventLoopGroupAutoSizesBalancesLoadAndStaggersPhases() {
         int autoCount = PetEventLoopGroup.resolveWorkerCount(0);
         assertTrue(autoCount >= 1 && autoCount <= 4);
-        assertEquals(8, PetEventLoopGroup.resolveWorkerCount(16));
+        int maxManual = Math.max(1, Math.min(8, Runtime.getRuntime().availableProcessors() - 1));
+        assertEquals(maxManual, PetEventLoopGroup.resolveWorkerCount(16));
 
+        int expectedWorkers = PetEventLoopGroup.resolveWorkerCount(4);
         PetEventLoopGroup group = new PetEventLoopGroup(4, null, null);
-        assertEquals(4, group.workerCount());
+        assertEquals(expectedWorkers, group.workerCount());
 
-        // Verify 50ms tick phase is evenly staggered across shards (0ms, 12.5ms, 25ms, 37.5ms)
-        assertEquals(0L, group.shardAt(0).phaseOffsetNanos());
-        assertEquals(12_500_000L, group.shardAt(1).phaseOffsetNanos());
-        assertEquals(25_000_000L, group.shardAt(2).phaseOffsetNanos());
-        assertEquals(37_500_000L, group.shardAt(3).phaseOffsetNanos());
+        // Verify 50ms tick phase is evenly staggered across shards
+        for (int s = 0; s < expectedWorkers; s++) {
+            long expectedPhase = expectedWorkers > 1 ? (50_000_000L * s) / expectedWorkers : 0L;
+            assertEquals(expectedPhase, group.shardAt(s).phaseOffsetNanos());
+        }
 
+        int totalOwners = expectedWorkers * 2;
         List<UUID> owners = new ArrayList<>();
-        for (int i = 0; i < 8; i++) {
+        for (int i = 0; i < totalOwners; i++) {
             UUID id = UUID.randomUUID();
             owners.add(id);
             PetEventLoop assigned = group.assignShard(id);
@@ -147,14 +150,14 @@ class PetEventLoopTest {
             assertSame(assigned, group.assignShard(id));
         }
 
-        for (int s = 0; s < 4; s++) {
+        for (int s = 0; s < expectedWorkers; s++) {
             assertEquals(2, group.shardAt(s).assignedLoad());
         }
 
         for (UUID id : owners) {
             group.releaseShard(id);
         }
-        for (int s = 0; s < 4; s++) {
+        for (int s = 0; s < expectedWorkers; s++) {
             assertEquals(0, group.shardAt(s).assignedLoad());
         }
     }

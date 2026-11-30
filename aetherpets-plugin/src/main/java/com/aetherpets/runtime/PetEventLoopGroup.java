@@ -37,10 +37,7 @@ public final class PetEventLoopGroup {
     }
 
     public static int resolveWorkerCount(int configured) {
-        if (configured > 0) {
-            return Math.max(1, Math.min(8, configured));
-        }
-        return Math.max(1, Math.min(4, Runtime.getRuntime().availableProcessors() / 2));
+        return com.aether.runtime.loop.ShardedEventLoopGroup.resolveWorkerCount(configured);
     }
 
     public void start() {
