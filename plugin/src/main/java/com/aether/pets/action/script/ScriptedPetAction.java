@@ -1,6 +1,5 @@
 package com.aether.pets.action.script;
 
-import com.aether.pets.action.ActionContextImpl;
 import com.aether.pets.api.action.ActionCategory;
 import com.aether.pets.api.action.ActionContext;
 import com.aether.pets.api.action.ActionResult;
@@ -13,7 +12,6 @@ import com.aether.pets.api.action.PetAction;
 public final class ScriptedPetAction implements PetAction {
 
     private static final float[] EMPTY_LIMB_SCRATCH = new float[0];
-    private static final double[] FALLBACK_RPN_STACK = new double[RpnExpression.SCRATCH_STACK_SIZE];
 
     private final SpecializedActionPlan plan;
     private final float[] limbScratch;
@@ -69,11 +67,8 @@ public final class ScriptedPetAction implements PetAction {
 
         MotionSegment[] segments = plan.motionSegments();
         if (segments.length > 0) {
-            double[] rpnStack = (ctx instanceof ActionContextImpl impl)
-                ? impl.rpnStack()
-                : FALLBACK_RPN_STACK;
             for (MotionSegment seg : segments) {
-                seg.evaluate(ctx, elapsedTicks, rpnStack, limbScratch);
+                seg.evaluate(ctx, elapsedTicks, limbScratch);
             }
         }
 

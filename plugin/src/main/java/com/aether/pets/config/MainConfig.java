@@ -12,6 +12,7 @@ import com.aether.config.annotation.Version;
 import com.aether.config.diagnostic.ConfigDiagnostics;
 import com.aether.config.diagnostic.DiagnosticCategory;
 import com.aether.config.node.SourceSpan;
+import com.aether.config.paper.PaperCodecs;
 import com.aether.pets.api.math.Vec3;
 import org.bukkit.Bukkit;
 import org.bukkit.Material;
@@ -53,10 +54,7 @@ public record MainConfig(
     PermissionSettings permissions,
 
     @Comment("宠物头顶悬浮名牌（TextDisplay）样式配置")
-    NametagSettings nametag,
-
-    @Comment("宠物选择菜单界面（GUI）自定义配置")
-    GuiSettings gui
+    NametagSettings nametag
 ) {
 
     public MainConfig {
@@ -81,9 +79,6 @@ public record MainConfig(
         }
         if (nametag == null) {
             nametag = NametagSettings.DEFAULT;
-        }
-        if (gui == null) {
-            gui = GuiSettings.DEFAULT;
         }
     }
 
@@ -466,7 +461,7 @@ public record MainConfig(
         void parseColors() {
             if (format == null) format = "<gradient:#7dd3fc:#c084fc>{nickname}</gradient>";
             if (billboard == null) billboard = BillboardMode.VERTICAL;
-            parsedBackgroundArgb = AetherPetsCodecs.decodeArgb(backgroundColor, 0);
+            parsedBackgroundArgb = PaperCodecs.decodeArgbColor(backgroundColor, 0);
         }
 
         public String format() {
@@ -508,129 +503,5 @@ public record MainConfig(
         public float markerYOffset() {
             return markerYOffset;
         }
-    }
-
-    public static final class GuiSettings {
-        @Comment("宠物菜单标题（支持 MiniMessage）")
-        @Default("<gradient:#38bdf8:#c084fc>AetherPets</gradient> <dark_gray>|</dark_gray> <gray>宠物菜单")
-        private String title = "<gradient:#38bdf8:#c084fc>AetherPets</gradient> <dark_gray>|</dark_gray> <gray>宠物菜单";
-
-        @Default(" <green>✔</green>")
-        private String selectedSuffix = " <green>✔</green>";
-
-        private List<String> selectedLore = List.of("<green>▶ 当前已启用此宠物");
-
-        private List<String> availableLore = List.of("<gray>▶ 点击召唤此宠物");
-
-        private GuiButtonItem border = GuiButtonItem.of(Material.GRAY_STAINED_GLASS_PANE, " ", List.of());
-
-        private GuiButtonItem noPets = GuiButtonItem.of(Material.BARRIER, "<red>暂无已解锁的宠物", List.of("<gray>请联系管理员获取对应权限"));
-
-        private GuiButtonItem previousPage = GuiButtonItem.of(Material.ARROW, "<yellow>◀ 上一页", List.of());
-
-        private GuiButtonItem nextPage = GuiButtonItem.of(Material.ARROW, "<yellow>下一页 ▶", List.of());
-
-        private GuiButtonItem toggleEnabled = GuiButtonItem.of(
-            Material.LIME_DYE,
-            "<green>宠物状态: 已开启",
-            List.of("<gray>点击临时隐藏当前宠物")
-        );
-
-        private GuiButtonItem toggleDisabled = GuiButtonItem.of(
-            Material.RED_DYE,
-            "<red>宠物状态: 已隐藏",
-            List.of("<gray>点击重新召唤当前宠物")
-        );
-
-        private GuiButtonItem randomEnabled = GuiButtonItem.of(
-            Material.CONDUIT,
-            "<aqua>复活随机宠物: <green>开启</green>",
-            List.of("<gray>每次复活时将从已解锁宠物中随机切换", "<yellow>点击关闭")
-        );
-
-        private GuiButtonItem randomDisabled = GuiButtonItem.of(
-            Material.CONDUIT,
-            "<gray>复活随机宠物: <red>关闭</red>",
-            List.of("<gray>每次复活时将保持当前宠物", "<yellow>点击开启")
-        );
-
-        private GuiButtonItem nicknameButton = GuiButtonItem.of(
-            Material.NAME_TAG,
-            "<gold>宠物昵称: <white>{nickname}</white>",
-            List.of(
-                "<gray>当前名牌显示: {status}",
-                "<dark_gray>────────────────────",
-                "<yellow>左键: <white>在聊天栏输入新昵称",
-                "<yellow>右键: <white>切换名牌显示/隐藏"
-            )
-        );
-
-        public static final GuiSettings DEFAULT = new GuiSettings();
-
-        @PostLoad
-        void freeze() {
-            if (title == null) title = "<gradient:#38bdf8:#c084fc>AetherPets</gradient> <dark_gray>|</dark_gray> <gray>宠物菜单";
-            if (selectedSuffix == null) selectedSuffix = " <green>✔</green>";
-            selectedLore = selectedLore == null ? List.of() : List.copyOf(selectedLore);
-            availableLore = availableLore == null ? List.of() : List.copyOf(availableLore);
-            if (border == null) border = DEFAULT.border;
-            if (noPets == null) noPets = DEFAULT.noPets;
-            if (previousPage == null) previousPage = DEFAULT.previousPage;
-            if (nextPage == null) nextPage = DEFAULT.nextPage;
-            if (toggleEnabled == null) toggleEnabled = DEFAULT.toggleEnabled;
-            if (toggleDisabled == null) toggleDisabled = DEFAULT.toggleDisabled;
-            if (randomEnabled == null) randomEnabled = DEFAULT.randomEnabled;
-            if (randomDisabled == null) randomDisabled = DEFAULT.randomDisabled;
-            if (nicknameButton == null) nicknameButton = DEFAULT.nicknameButton;
-        }
-
-        public String title() { return title; }
-        public String selectedSuffix() { return selectedSuffix; }
-        public List<String> selectedLore() { return selectedLore; }
-        public List<String> availableLore() { return availableLore; }
-        public GuiButtonItem border() { return border; }
-        public GuiButtonItem noPets() { return noPets; }
-        public GuiButtonItem previousPage() { return previousPage; }
-        public GuiButtonItem nextPage() { return nextPage; }
-        public GuiButtonItem toggleEnabled() { return toggleEnabled; }
-        public GuiButtonItem toggleDisabled() { return toggleDisabled; }
-        public GuiButtonItem randomEnabled() { return randomEnabled; }
-        public GuiButtonItem randomDisabled() { return randomDisabled; }
-        public GuiButtonItem nicknameButton() { return nicknameButton; }
-    }
-
-    public static final class GuiButtonItem {
-        private Material material = Material.STONE;
-        private String name = "";
-        private List<String> lore = List.of();
-
-        public static GuiButtonItem of(Material material, String name, List<String> lore) {
-            GuiButtonItem item = new GuiButtonItem();
-            item.material = material;
-            item.name = name;
-            item.lore = List.copyOf(lore);
-            return item;
-        }
-
-        @PostLoad
-        void validateAndFreeze(ConfigDiagnostics diagnostics) {
-            if (material == null || (Bukkit.getServer() != null && !material.isItem())) {
-                if (diagnostics != null) {
-                    diagnostics.warn(
-                        DiagnosticCategory.VALIDATION,
-                        SourceSpan.UNKNOWN,
-                        "gui.item.material",
-                        "不支持的 GUI 物品材质 '" + material + "'，已回退为 STONE。"
-                    );
-                }
-                material = Material.STONE;
-            }
-            if (name == null) name = "";
-            lore = lore == null ? List.of() : List.copyOf(lore);
-        }
-
-        public Material material() { return material; }
-        public String name() { return name; }
-        public List<String> lore() { return lore; }
     }
 }

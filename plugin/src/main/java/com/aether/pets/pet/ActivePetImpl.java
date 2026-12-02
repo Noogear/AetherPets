@@ -8,7 +8,7 @@ import com.aether.pets.action.script.ActionTriggerConfig;
 import com.aether.pets.action.script.CompiledActionPool;
 import com.aether.pets.api.action.ActionStateMachine;
 import com.aether.pets.api.action.PetAction;
-import com.aether.gui.item.GuiItemSpec;
+import com.aether.item.GuiItemSpec;
 import com.aether.pets.api.appearance.PetAppearance;
 import com.aether.hook.skin.SkinSource;
 import com.aether.pets.api.event.PetDespawnEvent;
@@ -33,7 +33,7 @@ import com.aether.pets.packet.VirtualEntityGroup;
 import com.aether.pets.reaction.OwnerReactionController;
 import com.aether.pets.runtime.AetherPetsRuntime;
 import com.aether.pets.runtime.OwnerStateBuffer;
-import com.aether.pets.runtime.PetEventLoop;
+import com.aether.runtime.loop.ShardedEventLoop;
 import com.aether.pets.runtime.VoxelPassabilityMask;
 import com.aether.packet.SpatialViewerTracker;
 import com.aether.packet.WorldSpatialGrid;
@@ -60,12 +60,12 @@ import java.util.concurrent.atomic.AtomicBoolean;
 /**
  * Runtime instance of a floating virtual pet integrating triple-buffered owner sensing,
  * right-click persistent equipment, optional SkinsRestorer profile refreshes,
- * and species-polymorphic owner reaction triggers on its assigned {@link PetEventLoop} shard.
+ * and species-polymorphic owner reaction triggers on its assigned {@link ShardedEventLoop} shard.
  */
 public final class ActivePetImpl implements ActivePet {
 
     private final AetherPetsRuntime runtime;
-    private final PetEventLoop eventLoop;
+    private final ShardedEventLoop eventLoop;
     private final UUID ownerUuid;
     private final PetDefinition definition;
     private final PetAppearance appearance;
@@ -174,7 +174,7 @@ public final class ActivePetImpl implements ActivePet {
             true,
             this::runOnOwnerThread,
             eventLoop::execute,
-            eventLoop::isLoopThread
+            eventLoop::inEventLoop
         );
         this.reactionController = new OwnerReactionController(
             runtime.actionRegistry(),
@@ -283,10 +283,9 @@ public final class ActivePetImpl implements ActivePet {
                 runtime.skinService().resolveByNameAsync(named.identifier()).thenAccept(resolvedOpt ->
                     resolvedOpt.ifPresent(resolved -> eventLoop.execute(() -> {
                         if (spawned.get()) {
-                            UserProfile nextProfile = new UserProfile(
+                            UserProfile nextProfile = com.aether.packet.PacketSkinBridge.buildUserProfile(
                                 entityGroup.primary().uuid(),
-                                "",
-                                List.of(resolved.toTextureProperty())
+                                resolved
                             );
                             entityGroup.refreshPlayerProfile(nextProfile);
                         }
@@ -343,10 +342,9 @@ public final class ActivePetImpl implements ActivePet {
             runtime.skinService().resolveMirror(owner).ifPresent(resolved ->
                 eventLoop.execute(() -> {
                     if (spawned.get()) {
-                        UserProfile nextProfile = new UserProfile(
+                        UserProfile nextProfile = com.aether.packet.PacketSkinBridge.buildUserProfile(
                             entityGroup.primary().uuid(),
-                            "",
-                            List.of(resolved.toTextureProperty())
+                            resolved
                         );
                         entityGroup.refreshPlayerProfile(nextProfile);
                     }
@@ -609,7 +607,7 @@ public final class ActivePetImpl implements ActivePet {
                 renderZ,
                 renderYaw,
                 renderPitch,
-                delayTask -> eventLoop.scheduleDelayed(delayTask, 1000L)
+                delayTask -> eventLoop.scheduleDelayedMillis(delayTask, 1000L)
             );
         }
     }
@@ -715,7 +713,7 @@ public final class ActivePetImpl implements ActivePet {
 
     @Override
     public void setNickname(@Nullable String nickname, boolean visible) {
-        if (eventLoop.isRunning() && !eventLoop.isLoopThread()) {
+        if (eventLoop.isRunning() && !eventLoop.inEventLoop()) {
             eventLoop.execute(() -> applyNametagConfig(nickname, visible));
         } else {
             applyNametagConfig(nickname, visible);
@@ -807,7 +805,7 @@ public final class ActivePetImpl implements ActivePet {
         boolean hasMatch = actionMachine.getCurrentAction()
             .map(a -> a.id().equalsIgnoreCase(actionId))
             .orElse(false);
-        if (hasMatch && eventLoop.isRunning() && !eventLoop.isLoopThread()) {
+        if (hasMatch && eventLoop.isRunning() && !eventLoop.inEventLoop()) {
             eventLoop.execute(() -> actionMachine.stop(actionId));
             return true;
         }

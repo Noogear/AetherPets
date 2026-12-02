@@ -1,6 +1,6 @@
 package com.aether.pets.api.action;
 
-import com.aether.gui.item.GuiItemSpec;
+import com.aether.item.GuiItemSpec;
 import com.aether.pets.api.appearance.MetadataTrait;
 import com.aether.pets.api.math.Vec3;
 import com.aether.pets.api.navigation.TargetProvider;

@@ -12,7 +12,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 
 /**
  * Wait-free triple-buffered state exchange between an owner's Folia EntityScheduler (single writer)
- * and the pet's dedicated async {@link PetEventLoop} (single reader), carrying position, orientation,
+ * and the pet's dedicated async {@link com.aether.runtime.loop.ShardedEventLoop} (single reader), carrying position, orientation,
  * 27-bit passability mask, continuous pose bitmask, and atomic owner impulse bits.
  */
 public final class OwnerStateBuffer {

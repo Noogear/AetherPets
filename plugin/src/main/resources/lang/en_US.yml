@@ -66,3 +66,35 @@ status:
   shown: '<aqua>Shown'
   hidden: '<gray>Hidden'
   none: '<gray>None'
+
+ui:
+  pets:
+    title: '<gradient:#38bdf8:#c084fc>AetherPets</gradient> <dark_gray>» <white>Pet Wardrobe'
+    entry-selected-name: '{pet.name} <green>✔</green>'
+    entry-selected-lore:
+      - '<green>▶ Currently active pet'
+    entry-available-name: '{pet.name}'
+    entry-available-lore:
+      - '<gray>▶ Click to summon this pet'
+    empty-name: '<red>No unlocked pets'
+    empty-lore:
+      - '<gray>Contact an administrator for pet permissions'
+    prev-page: '<yellow>◀ Previous <gray>({page.current}/{page.total})'
+    next-page: '<yellow>Next ▶ <gray>({page.current}/{page.total})'
+    random-name: '<aqua>Random on Respawn: {pet.random_status}'
+    random-lore:
+      - '<gray>Automatically switch to a random unlocked pet on respawn'
+      - '<yellow>Click to toggle'
+    enable-name: '<green>Pet Visibility: {pet.enabled_status}'
+    enable-lore:
+      - '<gray>Click to hide or re-summon your active pet'
+    nickname-name: '<gold>Pet Nickname: <white>{pet.nickname}</white>'
+    nickname-lore:
+      - '<gray>Nametag display: {pet.nickname_status}'
+      - '<dark_gray>────────────────────'
+      - '<yellow>Left-Click: <white>Enter new nickname'
+      - '<yellow>Right-Click: <white>Toggle nametag visibility'
+  prompt:
+    rename-title: '<gold>Custom Pet Nickname'
+    submit: '<green>Confirm'
+    cancel: '<red>Cancel'

@@ -4,7 +4,7 @@ import com.aether.config.core.ConfigManager;
 import com.aether.config.core.ResourceProvider;
 import com.aether.pets.action.ActionRegistryImpl;
 import com.aether.pets.api.appearance.AppearanceRegistry;
-import com.aether.gui.item.GuiItemSpec;
+import com.aether.item.GuiItemSpec;
 import com.aether.pets.api.math.Vec3;
 import com.aether.pets.api.pet.PetDefinition;
 import com.aether.pets.appearance.EntityCapabilities;

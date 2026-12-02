@@ -1,7 +1,7 @@
 package com.aether.pets.action;
 
 import com.aether.pets.api.action.ActionContext;
-import com.aether.gui.item.GuiItemSpec;
+import com.aether.item.GuiItemSpec;
 import com.aether.pets.api.appearance.MetadataTrait;
 import com.aether.hook.skin.SkinSource;
 import com.aether.pets.api.math.Vec3;
@@ -22,8 +22,9 @@ import com.github.retrooper.packetevents.protocol.particle.type.ParticleType;
 import com.github.retrooper.packetevents.protocol.player.EquipmentSlot;
 import com.github.retrooper.packetevents.protocol.sound.Sounds;
 import com.github.retrooper.packetevents.wrapper.play.server.WrapperPlayServerEntityAnimation;
+import io.papermc.paper.registry.RegistryAccess;
+import io.papermc.paper.registry.RegistryKey;
 import org.bukkit.NamespacedKey;
-import org.bukkit.Registry;
 import org.bukkit.Sound;
 import org.bukkit.World;
 import org.jetbrains.annotations.Nullable;
@@ -63,7 +64,6 @@ public final class ActionContextImpl implements ActionContext {
     private double frameOffsetZ;
     private float frameYawOffset;
     private float framePitchOffset;
-    private final double[] rpnStack = new double[16];
 
     // Pre-allocated deferred effect buffers so particles/sounds/animations flush AFTER movement & metadata
     private int effectCount;
@@ -144,10 +144,6 @@ public final class ActionContextImpl implements ActionContext {
 
     public float framePitchOffset() {
         return framePitchOffset;
-    }
-
-    public double[] rpnStack() {
-        return rpnStack;
     }
 
     public int pendingEffectCount() {
@@ -338,7 +334,7 @@ public final class ActionContextImpl implements ActionContext {
             return;
         }
         com.github.retrooper.packetevents.protocol.sound.Sound peSound = SOUND_CACHE.computeIfAbsent(sound, s -> {
-            NamespacedKey key = Registry.SOUNDS.getKey(s);
+            NamespacedKey key = RegistryAccess.registryAccess().getRegistry(RegistryKey.SOUND_EVENT).getKey(s);
             return key != null ? Sounds.getByName(key.asString()) : null;
         });
         playPacketSound(peSound, volume, pitch);

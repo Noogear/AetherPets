@@ -3,10 +3,16 @@ package com.aether.pets.runtime;
 import com.aether.config.common.DatabaseConfigSection;
 
 import com.aether.runtime.executor.BackgroundIoExecutor;
+import com.aether.runtime.loop.ShardedEventLoopGroup;
 
+import com.aether.config.core.AetherDataLayout;
 import com.aether.config.core.ConfigManager;
 import com.aether.config.core.ReloadResult;
 import com.aether.config.paper.PaperDiagnostics;
+import com.aether.gui.dialog.ChatPromptManager;
+import com.aether.gui.dialog.DialogAdapter;
+import com.aether.gui.menu.DeclarativeMenuHost;
+import com.aether.gui.menu.MenuRegistry;
 import com.aether.pets.action.ActionRegistryImpl;
 import com.aether.pets.api.AetherPetsAPI;
 import com.aether.pets.api.action.ActionRegistry;
@@ -48,6 +54,7 @@ import net.kyori.adventure.text.logger.slf4j.ComponentLogger;
 import org.bukkit.Bukkit;
 import org.bukkit.entity.Player;
 import org.bukkit.plugin.java.JavaPlugin;
+import org.jetbrains.annotations.Nullable;
 
 import java.util.concurrent.CompletableFuture;
 import java.util.logging.Level;
@@ -65,7 +72,7 @@ public final class AetherPetsRuntime implements AetherPetsAPI.Provider {
 
     private AetherScheduler scheduler;
     private BackgroundIoExecutor ioExecutor;
-    private PetEventLoopGroup eventLoops;
+    private ShardedEventLoopGroup eventLoops;
     private MessageBundle messageService;
     private PluginConfig pluginConfig;
     private EyeHeightRegistry eyeHeightRegistry;
@@ -83,6 +90,7 @@ public final class AetherPetsRuntime implements AetherPetsAPI.Provider {
     private SkinService skinService;
     private LuckPermsBridge luckPermsBridge;
     private PermissionService permissionService;
+    private DeclarativeMenuHost menuHost;
 
     public AetherPetsRuntime(JavaPlugin plugin) {
         this.plugin = plugin;
@@ -96,11 +104,26 @@ public final class AetherPetsRuntime implements AetherPetsAPI.Provider {
 
         this.schemaRegistry = new MetadataSchemaRegistry();
         this.pluginConfig = new PluginConfig(configManager, plugin, schemaRegistry);
+        this.messageService.setDefaultLocale(java.util.Locale.forLanguageTag(
+            AetherDataLayout.normalizeLocale(pluginConfig.main().locale()).replace('_', '-')
+        ));
+        this.menuHost = DeclarativeMenuHost.builder(plugin)
+            .enableDialogPrompts()
+            .enableChatPrompts()
+            .messages(this.messageService)
+            .menusDirectory(
+                AetherDataLayout.of(plugin.getDataFolder().toPath()).menusDir(),
+                configManager,
+                java.util.List.of("menus/pets.yml")
+            )
+            .install(PetMenuGui.menuModule(this))
+            .buildAndLoad();
         this.scheduler = new AetherScheduler(plugin);
         this.ioExecutor = new BackgroundIoExecutor("AetherPets-IO");
         this.idAllocator = new EntityIdAllocator();
         this.packetDispatcher = new PacketDispatcher();
-        this.eventLoops = new PetEventLoopGroup(
+        this.eventLoops = new ShardedEventLoopGroup(
+            "AetherPets",
             pluginConfig.performance().workerThreads(),
             packetDispatcher,
             throwable -> plugin.getSLF4JLogger().warn("Exception in AetherPets async EventLoop", throwable)
@@ -173,7 +196,7 @@ public final class AetherPetsRuntime implements AetherPetsAPI.Provider {
         );
 
         registerDefaultInteractionHandlers();
-        this.eventLoops.start();
+        this.eventLoops.startAll();
         this.petManager.startAutoSaveLoop();
         return true;
     }
@@ -197,6 +220,13 @@ public final class AetherPetsRuntime implements AetherPetsAPI.Provider {
             skinService.clearCache();
             AetherPetsRuntime.ITEM_FACTORY.clearCache();
             PluginConfig.ReloadReport cfgReport = pluginConfig.reload();
+            messageService.setDefaultLocale(java.util.Locale.forLanguageTag(
+                AetherDataLayout.normalizeLocale(pluginConfig.main().locale()).replace('_', '-')
+            ));
+            if (menuHost != null) {
+                menuHost.reload();
+            }
+            PetMenuGui.invalidateCache();
             actionRegistry.applyCompiledCatalog(
                 pluginConfig.actionCatalog().blueprints(),
                 pluginConfig.triggers()
@@ -212,6 +242,7 @@ public final class AetherPetsRuntime implements AetherPetsAPI.Provider {
     }
 
     public void disable() {
+        PetMenuGui.invalidateCache();
         if (permissionService != null) {
             permissionService.close();
         }
@@ -219,7 +250,7 @@ public final class AetherPetsRuntime implements AetherPetsAPI.Provider {
             petManager.shutdown();
         }
         if (eventLoops != null) {
-            eventLoops.shutdown(2000L);
+            eventLoops.shutdownAll(2000L);
         }
         if (userStorage != null) {
             userStorage.close();
@@ -231,7 +262,7 @@ public final class AetherPetsRuntime implements AetherPetsAPI.Provider {
 
     private void shutdownExecutors() {
         if (eventLoops != null) {
-            eventLoops.shutdown(1000L);
+            eventLoops.shutdownAll(1000L);
         }
         if (ioExecutor != null) {
             ioExecutor.shutdownAndAwait(2_000L);
@@ -275,18 +306,20 @@ public final class AetherPetsRuntime implements AetherPetsAPI.Provider {
         return logger;
     }
 
-    private final java.util.Set<java.util.UUID> pendingRename = java.util.concurrent.ConcurrentHashMap.newKeySet();
-
-    public void beginRename(org.bukkit.entity.Player player) {
-        pendingRename.add(player.getUniqueId());
+    public DeclarativeMenuHost menuHost() {
+        return menuHost;
     }
 
-    public boolean consumeRename(java.util.UUID uuid) {
-        return pendingRename.remove(uuid);
+    public MenuRegistry menuRegistry() {
+        return menuHost.registry();
     }
 
-    public void clearRename(java.util.UUID uuid) {
-        pendingRename.remove(uuid);
+    public @Nullable DialogAdapter dialogAdapter() {
+        return menuHost.dialogAdapter();
+    }
+
+    public ChatPromptManager chatPrompts() {
+        return menuHost.chatPrompts();
     }
 
     public AetherScheduler scheduler() {
@@ -297,7 +330,7 @@ public final class AetherPetsRuntime implements AetherPetsAPI.Provider {
         return ioExecutor;
     }
 
-    public PetEventLoopGroup eventLoops() {
+    public ShardedEventLoopGroup eventLoops() {
         return eventLoops;
     }
 

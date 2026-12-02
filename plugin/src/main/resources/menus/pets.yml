@@ -1,5 +1,5 @@
-# 浮空宠物选择与管理菜单：切换宠物、随机外观、开关显示与自定义昵称
-title: <gradient:#38bdf8:#c084fc>AetherPets</gradient> <dark_gray>» <white>宠物仓库
+# 浮空宠物选择与管理菜单
+title: '<lang:ui.pets.title>'
 title-update: 0
 options:
   min-click-delay: 100
@@ -22,59 +22,115 @@ icons:
       material: GRAY_STAINED_GLASS_PANE
       name: ' '
       hide-tooltip: true
-  .:
+  '.':
+    source: 'pets:unlocked'
+    empty-icon: 'X'
+    lore-mode: replace
+    icons:
+    - condition: '{pet.selected} == true'
+      display:
+        name: '<lang:ui.pets.entry-selected-name>'
+        lore:
+        - '<lang:ui.pets.entry-selected-lore>'
+        glow: true
+      actions:
+        all:
+        - 'sound: minecraft:ui.button.click'
+        - 'call: pet:switch'
     display:
-      name: '{pet_name}{selected_suffix}'
+      name: '<lang:ui.pets.entry-available-name>'
       lore:
-      - '{pet_lore}'
-      material: head:{pet_texture}
+      - '<lang:ui.pets.entry-available-lore>'
     actions:
       all:
       - 'sound: minecraft:ui.button.click'
-      - 'call: switch_pet'
-      - refresh
-  <:
+      - 'call: pet:switch'
+  X:
+    display:
+      material: BARRIER
+      name: '<lang:ui.pets.empty-name>'
+      lore:
+      - '<lang:ui.pets.empty-lore>'
+  '<':
+    icons:
+    - condition: '{page.has_prev} == false'
+      display:
+        material: GRAY_STAINED_GLASS_PANE
+        name: ' '
+        hide-tooltip: true
     display:
       material: ARROW
-      name: <yellow>◀ 上一页 <gray>({current}/{total})
+      name: '<lang:ui.pets.prev-page>'
     actions:
       all:
       - 'sound: minecraft:ui.button.click'
       - 'page: prev'
   '>':
+    icons:
+    - condition: '{page.has_next} == false'
+      display:
+        material: GRAY_STAINED_GLASS_PANE
+        name: ' '
+        hide-tooltip: true
     display:
       material: ARROW
-      name: <yellow>下一页 ▶ <gray>({current}/{total})
+      name: '<lang:ui.pets.next-page>'
     actions:
       all:
       - 'sound: minecraft:ui.button.click'
       - 'page: next'
   R:
+    icons:
+    - condition: '{pet.random} == true'
+      display:
+        material: ENDER_EYE
+        name: '<lang:ui.pets.random-name>'
+        lore:
+        - '<lang:ui.pets.random-lore>'
+      actions:
+        all:
+        - 'sound: minecraft:ui.button.click'
+        - 'call: pet:toggle_random'
     display:
-      material: ENDER_EYE
-      name: <aqua>复活随机切换宠物
+      material: ENDER_PEARL
+      name: '<lang:ui.pets.random-name>'
+      lore:
+      - '<lang:ui.pets.random-lore>'
     actions:
       all:
       - 'sound: minecraft:ui.button.click'
-      - 'call: random_pet'
+      - 'call: pet:toggle_random'
   E:
+    icons:
+    - condition: '{pet.enabled} == true'
+      display:
+        material: LIME_DYE
+        name: '<lang:ui.pets.enable-name>'
+        lore:
+        - '<lang:ui.pets.enable-lore>'
+      actions:
+        all:
+        - 'sound: minecraft:ui.button.click'
+        - 'call: pet:toggle_enabled'
     display:
-      material: LIME_DYE
-      name: <green>宠物显示开关
+      material: GRAY_DYE
+      name: '<lang:ui.pets.enable-name>'
+      lore:
+      - '<lang:ui.pets.enable-lore>'
     actions:
       all:
       - 'sound: minecraft:ui.button.click'
-      - 'call: toggle_enabled'
-      - refresh
+      - 'call: pet:toggle_enabled'
   N:
     display:
       material: NAME_TAG
-      name: <gold>自定义宠物昵称
+      name: '<lang:ui.pets.nickname-name>'
+      lore:
+      - '<lang:ui.pets.nickname-lore>'
     actions:
       left:
       - 'sound: minecraft:ui.button.click'
-      - 'call: rename_pet'
+      - 'call: pet:rename'
       right:
       - 'sound: minecraft:ui.button.click'
-      - 'call: toggle_nickname_visible'
-      - refresh
+      - 'call: pet:toggle_nickname'

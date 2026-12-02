@@ -12,9 +12,9 @@ import com.aether.pets.action.script.ActionOp;
 import com.aether.pets.action.script.ActionScriptCompiler;
 import com.aether.pets.action.script.ActionTriggerConfig;
 import com.aether.pets.action.script.CompiledActionBlueprint;
+import com.aether.math.MathEngine;
 import com.aether.pets.action.script.CompiledActionPool;
 import com.aether.pets.action.script.MotionSegment;
-import com.aether.pets.action.script.RpnExpression;
 import com.aether.pets.action.script.SpecializedActionPlan;
 import com.aether.pets.api.action.PetAction;
 import com.aether.pets.api.appearance.PetAppearance;
@@ -63,25 +63,28 @@ class ActionScriptEngineTest {
     }
 
     @Test
-    void rpnCompilerEvaluatesAndFoldsZeroAllocMathAccurately() {
-        RpnExpression expr = RpnExpression.compile(
-            "sin(p * pi * 2) * (0.25 + 0.15) + clamp(env * 2 - 1, -1, 1) * 0.1"
+    void mathEngineCompilesAndFoldsZeroAllocActionMathAccurately() {
+        MathEngine.Expr3 expr = (MathEngine.Expr3) MathEngine.compileSafe(
+            "sin(p * pi * 2) * (0.25 + 0.15) + clamp(env * 2 - 1, -1, 1) * 0.1",
+            "t", "p", "env"
         );
         assertNotNull(expr);
 
-        double[] stack = new double[RpnExpression.SCRATCH_STACK_SIZE];
-        double val0 = expr.eval(0.0, 0.25, 0.5, stack);
+        double val0 = expr.eval(0.0, 0.25, 0.5);
         double expected0 = Math.sin(0.25 * Math.PI * 2.0) * 0.40 + 0.0;
         assertEquals(expected0, val0, 1e-4);
 
-        double val1 = expr.eval(10.0, 0.5, 1.0, stack);
+        double val1 = expr.eval(10.0, 0.5, 1.0);
         double expected1 = Math.sin(Math.PI) * 0.40 + 0.1;
         assertEquals(expected1, val1, 1e-4);
 
-        RpnExpression stepExpr = RpnExpression.compile("smoothstep(p) + min(1.5, abs(-1.0))");
+        MathEngine.Expr3 stepExpr = (MathEngine.Expr3) MathEngine.compileSafe(
+            "smoothstep(p) + min(1.5, abs(-1.0))",
+            "t", "p", "env"
+        );
         assertNotNull(stepExpr);
-        assertEquals(0.5 + 1.0, stepExpr.eval(0.0, 0.5, 1.0, stack), 1e-5);
-        assertEquals(0.972 + 1.0, stepExpr.eval(0.0, 0.9, 1.0, stack), 1e-5);
+        assertEquals(0.5 + 1.0, stepExpr.eval(0.0, 0.5, 1.0), 1e-5);
+        assertEquals(0.972 + 1.0, stepExpr.eval(0.0, 0.9, 1.0), 1e-5);
     }
 
     @Test

@@ -265,10 +265,6 @@ public final class PluginConfig {
         return mainHandle.get().nametag();
     }
 
-    public MainConfig.GuiSettings gui() {
-        return mainHandle.get().gui();
-    }
-
     public @Nullable PetDefinition pet(@Nullable String id) {
         return id == null ? null : definitionsById.get(id.toLowerCase(Locale.ROOT));
     }

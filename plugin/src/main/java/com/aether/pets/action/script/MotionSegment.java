@@ -1,6 +1,6 @@
 package com.aether.pets.action.script;
 
-import com.aether.pets.action.ActionContextImpl;
+import com.aether.math.MathEngine;
 import com.aether.pets.action.KeyframeTrack;
 import com.aether.pets.api.action.ActionContext;
 import com.aether.pets.appearance.EntityCapabilities;
@@ -11,7 +11,7 @@ import org.jetbrains.annotations.Nullable;
 
 /**
  * Immutable load-time compiled motion track segment supporting 17 high-distinction geometric/kinematic
- * primitives, ArmorStand limb tracks, Display gyro transforms, and RPN math expressions.
+ * primitives, ArmorStand limb tracks, Display gyro transforms, and bytecode-compiled math expressions.
  */
 public final class MotionSegment {
 
@@ -53,11 +53,11 @@ public final class MotionSegment {
 
     private final @Nullable ActionContext.Limb limb;
     private final KeyframeTrack.Frame3f @Nullable [] frames;
-    private final @Nullable RpnExpression exprRight;
-    private final @Nullable RpnExpression exprUp;
-    private final @Nullable RpnExpression exprForward;
-    private final @Nullable RpnExpression exprYaw;
-    private final @Nullable RpnExpression exprPitch;
+    private final @Nullable MathEngine.Expr3 exprRight;
+    private final @Nullable MathEngine.Expr3 exprUp;
+    private final @Nullable MathEngine.Expr3 exprForward;
+    private final @Nullable MathEngine.Expr3 exprYaw;
+    private final @Nullable MathEngine.Expr3 exprPitch;
 
     public MotionSegment(
         byte kind,
@@ -73,11 +73,11 @@ public final class MotionSegment {
         double f,
         @Nullable ActionContext.Limb limb,
         KeyframeTrack.Frame3f @Nullable [] frames,
-        @Nullable RpnExpression exprRight,
-        @Nullable RpnExpression exprUp,
-        @Nullable RpnExpression exprForward,
-        @Nullable RpnExpression exprYaw,
-        @Nullable RpnExpression exprPitch
+        @Nullable MathEngine.Expr3 exprRight,
+        @Nullable MathEngine.Expr3 exprUp,
+        @Nullable MathEngine.Expr3 exprForward,
+        @Nullable MathEngine.Expr3 exprYaw,
+        @Nullable MathEngine.Expr3 exprPitch
     ) {
         this.kind = kind;
         this.fromTick = Math.max(0, fromTick);
@@ -116,7 +116,7 @@ public final class MotionSegment {
         };
     }
 
-    public void evaluate(ActionContext ctx, int elapsedTick, double[] rpnStack, float[] limbScratch) {
+    public void evaluate(ActionContext ctx, int elapsedTick, float[] limbScratch) {
         if (elapsedTick < fromTick || elapsedTick >= toTick) {
             return;
         }
@@ -287,14 +287,14 @@ public final class MotionSegment {
                 }
             }
             case KIND_EXPR -> {
-                double rx = exprRight != null ? exprRight.eval(localTick, p, env, rpnStack) : 0.0;
-                double ry = exprUp != null ? exprUp.eval(localTick, p, env, rpnStack) : 0.0;
-                double rz = exprForward != null ? exprForward.eval(localTick, p, env, rpnStack) : 0.0;
+                double rx = exprRight != null ? exprRight.eval(localTick, p, env) : 0.0;
+                double ry = exprUp != null ? exprUp.eval(localTick, p, env) : 0.0;
+                double rz = exprForward != null ? exprForward.eval(localTick, p, env) : 0.0;
                 if (rx != 0.0 || ry != 0.0 || rz != 0.0) {
                     ctx.addRenderOffset(rx, ry, rz);
                 }
-                double ryaw = exprYaw != null ? exprYaw.eval(localTick, p, env, rpnStack) : 0.0;
-                double rpitch = exprPitch != null ? exprPitch.eval(localTick, p, env, rpnStack) : 0.0;
+                double ryaw = exprYaw != null ? exprYaw.eval(localTick, p, env) : 0.0;
+                double rpitch = exprPitch != null ? exprPitch.eval(localTick, p, env) : 0.0;
                 if (ryaw != 0.0 || rpitch != 0.0) {
                     ctx.addRotationOffset((float) ryaw, (float) rpitch);
                 }

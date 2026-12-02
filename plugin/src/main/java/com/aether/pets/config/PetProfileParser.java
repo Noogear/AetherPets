@@ -6,8 +6,8 @@ import com.aether.config.paper.PaperCodecs;
 import com.aether.config.view.ConfigSection;
 import com.aether.config.view.ConfigValue;
 import com.aether.pets.api.appearance.AppearanceRegistry;
-import com.aether.gui.item.GuiItemSpec;
-import com.aether.gui.menu.MenuParser;
+import com.aether.item.GuiItemSpec;
+import com.aether.item.ItemCodecs;
 import com.aether.hook.skin.SkinSource;
 import com.aether.pets.api.math.Vec3;
 import com.aether.pets.api.pet.PetDefinition;
@@ -193,7 +193,7 @@ public final class PetProfileParser {
     }
     private static GuiItemSpec parseItem(ConfigSection sec, Material fallbackMaterial) {
         sec.warnUnknownKeys(ITEM_KEYS);
-        GuiItemSpec base = MenuParser.parseDisplay(sec);
+        GuiItemSpec base = ItemCodecs.parseGuiItemSpec(sec);
         String mat = base.material() != null ? base.material() : fallbackMaterial.name();
         String head = base.head();
         String tex = sec.getString("texture", null);

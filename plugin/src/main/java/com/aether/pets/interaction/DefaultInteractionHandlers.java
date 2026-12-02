@@ -1,5 +1,7 @@
 package com.aether.pets.interaction;
 
+import com.aether.common.cooldown.CooldownManager;
+import com.aether.common.item.InventorySerializer;
 import com.aether.pets.action.ActionRegistryImpl;
 import com.aether.pets.action.script.ActionTriggerConfig;
 import com.aether.pets.action.script.CompiledActionPool;
@@ -13,6 +15,7 @@ import com.aether.pets.appearance.EntityCapabilities;
 import com.aether.pets.config.MainConfig;
 import com.aether.config.paper.MessageBundle;
 import com.aether.pets.runtime.AetherPetsRuntime;
+import com.aether.runtime.inventory.InventoryDrops;
 import com.github.retrooper.packetevents.protocol.player.EquipmentSlot;
 import org.bukkit.Material;
 import org.bukkit.Sound;
@@ -20,9 +23,9 @@ import org.bukkit.entity.Player;
 import org.bukkit.inventory.ItemStack;
 
 import java.util.Base64;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
-import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
@@ -91,15 +94,14 @@ public final class DefaultInteractionHandlers {
                     String oldEncoded = data.customEquipmentForPet(petId, slotKey);
                     if (oldEncoded != null) {
                         ItemStack oldItem = deserializeItem(oldEncoded);
-                        if (oldItem != null && oldItem.getType() != Material.AIR) {
-                            Map<Integer, ItemStack> leftover = owner.getInventory().addItem(oldItem);
-                            leftover.values().forEach(drop -> owner.getWorld().dropItemNaturally(owner.getLocation(), drop));
+                        if (!InventoryDrops.isEmpty(oldItem)) {
+                            InventoryDrops.giveOrDropAtPlayer(owner, List.of(oldItem));
                         }
                     }
                     if (held.getAmount() > 1) {
                         held.setAmount(held.getAmount() - 1);
                     } else {
-                        owner.getInventory().setItemInMainHand(new ItemStack(Material.AIR));
+                        owner.getInventory().setItemInMainHand(ItemStack.empty());
                     }
                 }
 
@@ -110,7 +112,7 @@ public final class DefaultInteractionHandlers {
                 owner.playSound(owner.getLocation(), Sound.ITEM_ARMOR_EQUIP_GENERIC, 0.75f, 1.15f);
                 runtime.messageService().send(
                     owner,
-                    "pet-equipped",
+                    "pet.equipped",
                     MessageBundle.unparsed("item", held.getType().name()),
                     MessageBundle.unparsed("slot", slotKey)
                 );
@@ -133,9 +135,8 @@ public final class DefaultInteractionHandlers {
                 if (mode == MainConfig.EquipMode.PHYSICAL) {
                     for (String encoded : cleared.values()) {
                         ItemStack item = deserializeItem(encoded);
-                        if (item != null && item.getType() != Material.AIR) {
-                            Map<Integer, ItemStack> leftover = owner.getInventory().addItem(item);
-                            leftover.values().forEach(drop -> owner.getWorld().dropItemNaturally(owner.getLocation(), drop));
+                        if (!InventoryDrops.isEmpty(item)) {
+                            InventoryDrops.giveOrDropAtPlayer(owner, List.of(item));
                         }
                     }
                 }
@@ -148,7 +149,8 @@ public final class DefaultInteractionHandlers {
     }
 
     public static String serializeItem(ItemStack item) {
-        return Base64.getEncoder().encodeToString(item.serializeAsBytes());
+        byte[] bytes = InventorySerializer.serializeItem(item);
+        return bytes != null ? Base64.getEncoder().encodeToString(bytes) : "";
     }
 
     public static ItemStack deserializeItem(String base64) {
@@ -156,8 +158,7 @@ public final class DefaultInteractionHandlers {
             return null;
         }
         try {
-            byte[] raw = Base64.getDecoder().decode(base64);
-            return ItemStack.deserializeBytes(raw);
+            return InventorySerializer.deserializeItem(Base64.getDecoder().decode(base64));
         } catch (Throwable ignored) {
             return null;
         }
@@ -167,7 +168,7 @@ public final class DefaultInteractionHandlers {
         Supplier<ActionTriggerConfig> triggersSupplier,
         ActionRegistryImpl actionRegistry
     ) {
-        ConcurrentHashMap<UUID, Long> lastFeedTime = new ConcurrentHashMap<>();
+        CooldownManager cooldowns = new CooldownManager();
         EntityBoundPoolCache feedPoolCache = new EntityBoundPoolCache();
         return new PetInteractionHandler() {
             @Override
@@ -183,10 +184,10 @@ public final class DefaultInteractionHandlers {
                     return false;
                 }
                 ItemStack held = ctx.actor().getInventory().getItemInMainHand();
-                if (held == null || held.getAmount() <= 0 || !settings.feedItems().contains(held.getType())) {
+                if (InventoryDrops.isEmpty(held) || !settings.feedItems().contains(held.getType())) {
                     return false;
                 }
-                if (isOnCooldown(lastFeedTime, ctx.actor().getUniqueId(), settings.feedCooldownMs())) {
+                if (!cooldowns.tryAcquire(ctx.actor().getUniqueId(), "feed", settings.feedCooldownMs())) {
                     return true;
                 }
                 PetAction action = feedPoolCache.pickRandom(
@@ -204,7 +205,7 @@ public final class DefaultInteractionHandlers {
         Supplier<ActionTriggerConfig> triggersSupplier,
         ActionRegistryImpl actionRegistry
     ) {
-        ConcurrentHashMap<UUID, Long> lastPetTime = new ConcurrentHashMap<>();
+        CooldownManager cooldowns = new CooldownManager();
         EntityBoundPoolCache pettingPoolCache = new EntityBoundPoolCache();
         return new PetInteractionHandler() {
             @Override
@@ -219,7 +220,7 @@ public final class DefaultInteractionHandlers {
                 if (!settings.pettingEnabled() || !ctx.isOwner() || ctx.type() != InteractionType.RIGHT_CLICK) {
                     return false;
                 }
-                if (isOnCooldown(lastPetTime, ctx.actor().getUniqueId(), settings.pettingCooldownMs())) {
+                if (!cooldowns.tryAcquire(ctx.actor().getUniqueId(), "petting", settings.pettingCooldownMs())) {
                     return true;
                 }
                 PetAction action = pettingPoolCache.pickRandom(
@@ -237,7 +238,7 @@ public final class DefaultInteractionHandlers {
         Supplier<ActionTriggerConfig> triggersSupplier,
         ActionRegistryImpl actionRegistry
     ) {
-        ConcurrentHashMap<UUID, Long> lastShyTime = new ConcurrentHashMap<>();
+        CooldownManager cooldowns = new CooldownManager();
         EntityBoundPoolCache shyPoolCache = new EntityBoundPoolCache();
         return new PetInteractionHandler() {
             @Override
@@ -255,7 +256,7 @@ public final class DefaultInteractionHandlers {
                     return false;
                 }
                 long cooldownMs = Math.max(200L, settings.nonOwnerCooldownMs());
-                if (isOnCooldown(lastShyTime, ctx.actor().getUniqueId(), cooldownMs)) {
+                if (!cooldowns.tryAcquire(ctx.actor().getUniqueId(), "shy", cooldownMs)) {
                     return true;
                 }
                 PetAction action = shyPoolCache.pickRandom(
@@ -318,21 +319,5 @@ public final class DefaultInteractionHandlers {
             );
             return bound.createRandom();
         }
-    }
-
-    private static boolean isOnCooldown(ConcurrentHashMap<UUID, Long> map, UUID uuid, long cooldownMs) {
-        if (cooldownMs <= 0L) {
-            return false;
-        }
-        long now = System.currentTimeMillis();
-        Long prev = map.get(uuid);
-        if (prev != null && (now - prev) < cooldownMs) {
-            return true;
-        }
-        map.put(uuid, now);
-        if (map.size() > 1024) {
-            map.entrySet().removeIf(e -> (now - e.getValue()) > cooldownMs * 4L);
-        }
-        return false;
     }
 }

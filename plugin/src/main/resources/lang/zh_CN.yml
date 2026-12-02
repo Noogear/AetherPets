@@ -66,3 +66,35 @@ status:
   shown: '<aqua>显示'
   hidden: '<gray>隐藏'
   none: '<gray>无'
+
+ui:
+  pets:
+    title: '<gradient:#38bdf8:#c084fc>AetherPets</gradient> <dark_gray>» <white>宠物仓库'
+    entry-selected-name: '{pet.name} <green>✔</green>'
+    entry-selected-lore:
+      - '<green>▶ 当前已启用此宠物'
+    entry-available-name: '{pet.name}'
+    entry-available-lore:
+      - '<gray>▶ 点击召唤此宠物'
+    empty-name: '<red>暂无已解锁的宠物'
+    empty-lore:
+      - '<gray>请联系管理员获取对应权限'
+    prev-page: '<yellow>◀ 上一页 <gray>({page.current}/{page.total})'
+    next-page: '<yellow>下一页 ▶ <gray>({page.current}/{page.total})'
+    random-name: '<aqua>复活随机宠物: {pet.random_status}'
+    random-lore:
+      - '<gray>每次复活时从已解锁宠物中随机切换'
+      - '<yellow>点击切换开关'
+    enable-name: '<green>宠物显示开关: {pet.enabled_status}'
+    enable-lore:
+      - '<gray>点击临时隐藏或重新召唤当前宠物'
+    nickname-name: '<gold>自定义宠物昵称: <white>{pet.nickname}</white>'
+    nickname-lore:
+      - '<gray>当前名牌显示: {pet.nickname_status}'
+      - '<dark_gray>────────────────────'
+      - '<yellow>左键: <white>输入新宠物昵称'
+      - '<yellow>右键: <white>切换名牌显示/隐藏'
+  prompt:
+    rename-title: '<gold>自定义宠物昵称'
+    submit: '<green>确认'
+    cancel: '<red>取消'

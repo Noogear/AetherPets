@@ -4,12 +4,13 @@ import com.aether.config.diagnostic.ConfigDiagnostics;
 import com.aether.config.diagnostic.DiagnosticCategory;
 import com.aether.config.node.ConfigNode;
 import com.aether.config.view.ConfigSection;
+import com.aether.math.MathEngine;
 import com.aether.pets.action.KeyframeTrack;
 import com.aether.pets.action.NativeActions;
 import com.aether.pets.api.action.ActionCategory;
 import com.aether.pets.api.action.ActionContext;
 import com.aether.pets.api.action.PetAction;
-import com.aether.gui.item.GuiItemSpec;
+import com.aether.item.GuiItemSpec;
 import com.aether.pets.appearance.AppearanceRegistryImpl;
 import com.aether.packet.MetadataSchemaRegistry;
 import com.github.retrooper.packetevents.protocol.entity.pose.EntityPose;
@@ -577,11 +578,11 @@ public final class ActionScriptCompiler {
         ConfigDiagnostics diagnostics
     ) {
         try {
-            RpnExpression right = mSec.has("right") ? RpnExpression.compile(mSec.getString("right", "0")) : null;
-            RpnExpression up = mSec.has("up") ? RpnExpression.compile(mSec.getString("up", "0")) : null;
-            RpnExpression fwd = mSec.has("forward") ? RpnExpression.compile(mSec.getString("forward", "0")) : null;
-            RpnExpression yaw = mSec.has("yaw") ? RpnExpression.compile(mSec.getString("yaw", "0")) : null;
-            RpnExpression pitch = mSec.has("pitch") ? RpnExpression.compile(mSec.getString("pitch", "0")) : null;
+            MathEngine.Expr3 right = compileSafeExpr(mSec, "right");
+            MathEngine.Expr3 up = compileSafeExpr(mSec, "up");
+            MathEngine.Expr3 fwd = compileSafeExpr(mSec, "forward");
+            MathEngine.Expr3 yaw = compileSafeExpr(mSec, "yaw");
+            MathEngine.Expr3 pitch = compileSafeExpr(mSec, "pitch");
             return new MotionSegment(
                 MotionSegment.KIND_EXPR, from, to, fadeIn, fadeOut,
                 0, 0, 0, 0, 0, 0,
@@ -596,6 +597,17 @@ public final class ActionScriptCompiler {
             );
             return null;
         }
+    }
+
+    private static @Nullable MathEngine.Expr3 compileSafeExpr(ConfigSection mSec, String key) {
+        if (!mSec.has(key)) {
+            return null;
+        }
+        String raw = mSec.getString(key, "0");
+        if (raw == null || raw.isBlank()) {
+            return (t, p, env) -> 0.0;
+        }
+        return (MathEngine.Expr3) MathEngine.compileSafe(raw, "t", "p", "env");
     }
 
     private static @Nullable ActionOp compileDslLine(

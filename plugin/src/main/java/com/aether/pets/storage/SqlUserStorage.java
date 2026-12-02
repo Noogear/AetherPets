@@ -5,9 +5,9 @@ import com.aether.config.common.DatabaseConfigSection;
 import com.aether.config.core.AetherDataLayout;
 import com.aether.database.AetherDatabase;
 import com.aether.database.DatabaseConfig;
-import com.aether.database.DatabaseType;
+import com.aether.database.SchemaMigration;
+import com.aether.database.SchemaMigrator;
 import com.aether.pets.api.pet.UserPetData;
-import com.aether.pets.config.MainConfig;
 
 import java.io.File;
 import java.sql.Connection;
@@ -17,6 +17,7 @@ import java.sql.SQLException;
 import java.sql.Statement;
 import java.sql.Types;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.UUID;
@@ -30,7 +31,6 @@ public final class SqlUserStorage implements UserStorage {
 
     private final AetherDatabase database;
     private final String tableName;
-    private final boolean isSqlite;
     private final Executor ioExecutor;
 
     public SqlUserStorage(
@@ -38,32 +38,22 @@ public final class SqlUserStorage implements UserStorage {
         DatabaseConfigSection settings,
         Executor ioExecutor
     ) {
-        DatabaseType type = switch (settings.normalizedType()) {
-            case "MYSQL" -> DatabaseType.MYSQL;
-            case "MARIADB" -> DatabaseType.MARIADB;
-            case "POSTGRESQL" -> DatabaseType.POSTGRESQL;
-            default -> DatabaseType.SQLITE;
-        };
-        this.isSqlite = type == DatabaseType.SQLITE;
-        String prefix = (settings.tablePrefix() == null || settings.tablePrefix().isBlank()) ? "aetherpets_" : settings.tablePrefix();
-        String extraParams = isSqlite
-            ? null
-            : "useSSL=" + settings.useSsl()
-                + "&allowPublicKeyRetrieval=" + settings.allowPublicKeyRetrieval()
-                + "&rewriteBatchedStatements=true&characterEncoding=utf8";
-
-        DatabaseConfig libConfig = new DatabaseConfig(
-            type,
-            AetherDataLayout.DEFAULT_SQLITE_FILE,
+        String sqliteFile = (settings.file() != null && !settings.file().isBlank())
+            ? settings.file()
+            : AetherDataLayout.DEFAULT_SQLITE_FILE;
+        DatabaseConfig libConfig = DatabaseConfig.from(
+            settings.normalizedType(),
+            sqliteFile,
             settings.host(),
             settings.port(),
             settings.database(),
             settings.username(),
             settings.password(),
-            prefix,
+            settings.tablePrefix(),
+            settings.useSsl(),
+            settings.allowPublicKeyRetrieval(),
             Math.max(2, settings.maxPoolSize()),
-            10_000L,
-            extraParams
+            "aetherpets_"
         );
         this.database = new AetherDatabase(dataFolder.toPath(), libConfig, "AetherPetsPool");
         this.tableName = database.table("users");
@@ -75,12 +65,36 @@ public final class SqlUserStorage implements UserStorage {
         return CompletableFuture.runAsync(() -> {
             try {
                 database.initialize();
-                database.execute(conn -> {
-                    try (Statement st = conn.createStatement()) {
-                        st.execute(createTableSql());
-                        migrateSchemaQuietly(st);
+                SchemaMigrator.migrate(database, List.of(
+                    new SchemaMigration() {
+                        @Override
+                        public int version() {
+                            return 1;
+                        }
+
+                        @Override
+                        public void apply(Connection conn, com.aether.database.SqlDialect dialect, String prefix) throws SQLException {
+                            try (Statement st = conn.createStatement()) {
+                                st.execute(createTableSql());
+                            }
+                        }
+                    },
+                    new SchemaMigration() {
+                        @Override
+                        public int version() {
+                            return 2;
+                        }
+
+                        @Override
+                        public void apply(Connection conn, com.aether.database.SqlDialect dialect, String prefix) throws SQLException {
+                            if (!SchemaMigrator.columnExists(conn, tableName, "custom_equipment")) {
+                                try (Statement st = conn.createStatement()) {
+                                    st.execute("ALTER TABLE " + tableName + " ADD COLUMN custom_equipment TEXT NULL");
+                                }
+                            }
+                        }
                     }
-                });
+                ));
             } catch (SQLException ex) {
                 throw new IllegalStateException("初始化 SQL 存储失败", ex);
             }
@@ -96,31 +110,12 @@ public final class SqlUserStorage implements UserStorage {
 
     @Override
     public CompletableFuture<Void> save(UserPetData data) {
-        final String sql = isSqlite
-            ? """
-              INSERT INTO %s (uuid, username, selected_pet, enabled, nickname, nickname_visible, random_on_respawn, custom_equipment)
-              VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-              ON CONFLICT(uuid) DO UPDATE SET
-                username = excluded.username,
-                selected_pet = excluded.selected_pet,
-                enabled = excluded.enabled,
-                nickname = excluded.nickname,
-                nickname_visible = excluded.nickname_visible,
-                random_on_respawn = excluded.random_on_respawn,
-                custom_equipment = excluded.custom_equipment
-              """.formatted(tableName)
-            : """
-              INSERT INTO %s (uuid, username, selected_pet, enabled, nickname, nickname_visible, random_on_respawn, custom_equipment)
-              VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-              ON DUPLICATE KEY UPDATE
-                username = VALUES(username),
-                selected_pet = VALUES(selected_pet),
-                enabled = VALUES(enabled),
-                nickname = VALUES(nickname),
-                nickname_visible = VALUES(nickname_visible),
-                random_on_respawn = VALUES(random_on_respawn),
-                custom_equipment = VALUES(custom_equipment)
-              """.formatted(tableName);
+        final String sql = database.dialect().upsertSql(
+            tableName,
+            java.util.List.of("uuid", "username", "selected_pet", "enabled", "nickname", "nickname_visible", "random_on_respawn", "custom_equipment"),
+            java.util.List.of("uuid"),
+            java.util.List.of("username", "selected_pet", "enabled", "nickname", "nickname_visible", "random_on_respawn", "custom_equipment")
+        );
 
         final String uuidStr = data.uuid().toString();
         final String username = data.username();
@@ -188,14 +183,6 @@ public final class SqlUserStorage implements UserStorage {
                 ps.setNull(8, Types.VARCHAR);
             }
             ps.executeUpdate();
-        }
-    }
-
-    private void migrateSchemaQuietly(Statement st) {
-        try {
-            st.execute("ALTER TABLE " + tableName + " ADD COLUMN custom_equipment TEXT NULL");
-        } catch (SQLException ignored) {
-            // Column already exists on initialized databases
         }
     }
 

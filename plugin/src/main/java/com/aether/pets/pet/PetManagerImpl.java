@@ -1,5 +1,6 @@
 package com.aether.pets.pet;
 
+import com.aether.database.WriteBehindBatcher;
 import com.aether.pets.action.ActionRegistryImpl;
 import com.aether.pets.api.action.ActionCategory;
 import com.aether.pets.api.action.ActionContext;
@@ -7,7 +8,7 @@ import com.aether.pets.api.action.ActionResult;
 import com.aether.pets.api.action.PetAction;
 import com.aether.pets.api.action.StopReason;
 import com.aether.pets.api.appearance.AppearanceRegistry;
-import com.aether.gui.item.GuiItemSpec;
+import com.aether.item.GuiItemSpec;
 import com.aether.pets.api.appearance.PetAppearance;
 import com.aether.hook.skin.SkinSource;
 import com.aether.pets.api.event.PetSpawnEvent;
@@ -46,7 +47,7 @@ public final class PetManagerImpl implements PetManager {
     private final AetherPetsRuntime runtime;
     private final ConcurrentHashMap<UUID, UserPetData> userCache = new ConcurrentHashMap<>();
     private final ConcurrentHashMap<UUID, ActivePetImpl> activePets = new ConcurrentHashMap<>();
-    private final Set<UUID> dirtyUsers = ConcurrentHashMap.newKeySet();
+    private final WriteBehindBatcher<UUID, UserPetData> dirtyBatcher = new WriteBehindBatcher<>();
     private final AtomicInteger autoSaveGeneration = new AtomicInteger(0);
 
     public PetManagerImpl(AetherPetsRuntime runtime) {
@@ -68,11 +69,11 @@ public final class PetManagerImpl implements PetManager {
             return;
         }
         long intervalMs = Math.max(1000L, intervalTicks * 50L);
-        runtime.eventLoops().primaryLoop().scheduleDelayed(() -> {
-            if (autoSaveGeneration.get() != generation || !runtime.eventLoops().primaryLoop().isRunning()) {
+        runtime.eventLoops().primaryShard().scheduleDelayedMillis(() -> {
+            if (autoSaveGeneration.get() != generation || !runtime.eventLoops().primaryShard().isRunning()) {
                 return;
             }
-            if (!dirtyUsers.isEmpty()) {
+            if (dirtyBatcher.isDirty()) {
                 flushDirtyAsync();
             }
             scheduleNextAutoSave(generation);
@@ -80,20 +81,15 @@ public final class PetManagerImpl implements PetManager {
     }
 
     public CompletableFuture<Integer> flushDirtyAsync() {
-        if (dirtyUsers.isEmpty()) {
+        if (!dirtyBatcher.isDirty()) {
             return CompletableFuture.completedFuture(0);
         }
         List<CompletableFuture<Void>> futures = new ArrayList<>();
-        Iterator<UUID> it = dirtyUsers.iterator();
-        while (it.hasNext()) {
-            UUID uuid = it.next();
-            if (dirtyUsers.remove(uuid)) {
-                UserPetData data = userCache.get(uuid);
-                if (data != null) {
-                    futures.add(runtime.userStorage().save(data));
-                }
+        dirtyBatcher.flushAll(batch -> {
+            for (UserPetData data : batch.values()) {
+                futures.add(runtime.userStorage().save(data));
             }
-        }
+        });
         if (futures.isEmpty()) {
             return CompletableFuture.completedFuture(0);
         }
@@ -106,11 +102,11 @@ public final class PetManagerImpl implements PetManager {
         return runtime.userStorage()
             .load(player.getUniqueId(), runtime.pluginConfig().settings().defaultPet())
             .thenApply(data -> {
+                userCache.put(player.getUniqueId(), data);
                 if (!player.getName().equals(data.username())) {
                     data.setUsername(player.getName());
-                    dirtyUsers.add(player.getUniqueId());
+                    dirtyBatcher.markDirty(player.getUniqueId(), data);
                 }
-                userCache.put(player.getUniqueId(), data);
                 return data;
             });
     }
@@ -118,14 +114,17 @@ public final class PetManagerImpl implements PetManager {
     public void unloadUser(UUID uuid) {
         despawnPet(uuid);
         UserPetData removed = userCache.remove(uuid);
-        dirtyUsers.remove(uuid);
         if (removed != null) {
-            runtime.userStorage().save(removed);
+            dirtyBatcher.markDirty(uuid, removed);
+            flushDirtyAsync();
         }
     }
 
     public void markUserDirty(UUID uuid) {
-        dirtyUsers.add(uuid);
+        UserPetData data = userCache.get(uuid);
+        if (data != null) {
+            dirtyBatcher.markDirty(uuid, data);
+        }
     }
 
     public UserPetData getOrCreateUserData(Player owner) {
@@ -250,11 +249,7 @@ public final class PetManagerImpl implements PetManager {
             }
         };
 
-        if (Bukkit.isOwnedByCurrentRegion(owner)) {
-            spawnTask.run();
-        } else {
-            runtime.scheduler().runForEntity(owner, spawnTask, () -> future.complete(null));
-        }
+        runtime.scheduler().runHereOrForEntity(owner, spawnTask, () -> future.complete(null));
 
         return future;
     }
@@ -309,11 +304,7 @@ public final class PetManagerImpl implements PetManager {
             });
         };
 
-        if (Bukkit.isOwnedByCurrentRegion(owner)) {
-            switchTask.run();
-        } else {
-            runtime.scheduler().runForEntity(owner, switchTask, () -> future.complete(false));
-        }
+        runtime.scheduler().runHereOrForEntity(owner, switchTask, () -> future.complete(false));
         return future;
     }
 
@@ -472,11 +463,7 @@ public final class PetManagerImpl implements PetManager {
             }
         };
 
-        if (Bukkit.isOwnedByCurrentRegion(owner)) {
-            task.run();
-        } else {
-            runtime.scheduler().runForEntity(owner, task, () -> future.complete(false));
-        }
+        runtime.scheduler().runHereOrForEntity(owner, task, () -> future.complete(false));
         return future;
     }
 

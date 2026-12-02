@@ -4,8 +4,8 @@ import com.aether.pets.api.math.Vec3;
 import com.aether.pets.navigation.RaycastObstacleAvoidance;
 import com.aether.packet.PacketDispatcher;
 import com.aether.pets.runtime.OwnerStateBuffer;
-import com.aether.pets.runtime.PetEventLoop;
-import com.aether.pets.runtime.PetEventLoopGroup;
+import com.aether.runtime.loop.ShardedEventLoop;
+import com.aether.runtime.loop.ShardedEventLoopGroup;
 import com.aether.runtime.loop.TickWheel;
 import com.aether.pets.runtime.VoxelPassabilityMask;
 import com.github.retrooper.packetevents.netty.buffer.ByteBufHelper;
@@ -44,7 +44,7 @@ class PetEventLoopTest {
     @Test
     void executesCommandsInOrderIsolatesErrorsAndDrainsOnShutdown() throws Exception {
         AtomicInteger errors = new AtomicInteger();
-        PetEventLoop loop = new PetEventLoop(0, 1, "AetherPets-Loop-Test", null, ignored -> errors.incrementAndGet());
+        ShardedEventLoop loop = new ShardedEventLoop(0, 1, "AetherPets-Loop-Test", null, ignored -> errors.incrementAndGet());
         loop.start();
 
         try {
@@ -57,7 +57,7 @@ class PetEventLoopTest {
                 loop.execute(() -> {
                     observedOrder.add(idx);
                     threadNames.add(Thread.currentThread().getName());
-                    assertTrue(loop.isLoopThread());
+                    assertTrue(loop.inEventLoop());
                     commandLatch.countDown();
                 });
             }
@@ -79,7 +79,7 @@ class PetEventLoopTest {
             assertTrue(errors.get() >= 1);
 
             CountDownLatch delayedLatch = new CountDownLatch(1);
-            loop.scheduleDelayed(delayedLatch::countDown, 30L);
+            loop.scheduleDelayedMillis(delayedLatch::countDown, 30L);
             assertTrue(delayedLatch.await(2, TimeUnit.SECONDS));
 
             CountDownLatch cleanupLatch = new CountDownLatch(1);
@@ -125,14 +125,14 @@ class PetEventLoopTest {
 
     @Test
     void shardedEventLoopGroupAutoSizesBalancesLoadAndStaggersPhases() {
-        int autoCount = PetEventLoopGroup.resolveWorkerCount(0);
+        int autoCount = ShardedEventLoopGroup.resolveWorkerCount(0);
         assertTrue(autoCount >= 1 && autoCount <= 4);
         int maxManual = Math.max(1, Math.min(8, Runtime.getRuntime().availableProcessors() - 1));
-        assertEquals(maxManual, PetEventLoopGroup.resolveWorkerCount(16));
+        assertEquals(maxManual, ShardedEventLoopGroup.resolveWorkerCount(16));
 
-        int expectedWorkers = PetEventLoopGroup.resolveWorkerCount(4);
-        PetEventLoopGroup group = new PetEventLoopGroup(4, null, null);
-        assertEquals(expectedWorkers, group.workerCount());
+        int expectedWorkers = ShardedEventLoopGroup.resolveWorkerCount(4);
+        ShardedEventLoopGroup group = new ShardedEventLoopGroup("AetherPets", 4, null, null);
+        assertEquals(expectedWorkers, group.shardCount());
 
         // Verify 50ms tick phase is evenly staggered across shards
         for (int s = 0; s < expectedWorkers; s++) {
@@ -145,7 +145,7 @@ class PetEventLoopTest {
         for (int i = 0; i < totalOwners; i++) {
             UUID id = UUID.randomUUID();
             owners.add(id);
-            PetEventLoop assigned = group.assignShard(id);
+            ShardedEventLoop assigned = group.assignShard(id);
             assertSame(assigned, group.shardFor(id));
             assertSame(assigned, group.assignShard(id));
         }

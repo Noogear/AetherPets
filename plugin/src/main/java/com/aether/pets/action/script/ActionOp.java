@@ -1,7 +1,7 @@
 package com.aether.pets.action.script;
 
 import com.aether.pets.api.action.ActionContext;
-import com.aether.gui.item.GuiItemSpec;
+import com.aether.item.GuiItemSpec;
 import com.aether.pets.api.appearance.MetadataTrait;
 import com.aether.pets.appearance.EntityCapabilities;
 import com.github.retrooper.packetevents.protocol.entity.pose.EntityPose;

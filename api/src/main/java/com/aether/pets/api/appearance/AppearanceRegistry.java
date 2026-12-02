@@ -1,6 +1,6 @@
 package com.aether.pets.api.appearance;
 
-import com.aether.gui.item.GuiItemSpec;
+import com.aether.item.GuiItemSpec;
 import com.aether.hook.skin.SkinSource;
 
 import org.jetbrains.annotations.Nullable;

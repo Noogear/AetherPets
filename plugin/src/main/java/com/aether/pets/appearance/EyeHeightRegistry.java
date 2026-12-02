@@ -1,9 +1,11 @@
 package com.aether.pets.appearance;
 
+import com.aether.config.core.ConfigManager;
+import com.aether.config.diagnostic.ConfigDiagnostics;
+import com.aether.config.view.ConfigSection;
+import com.aether.config.yaml.YamlFormat;
 import com.github.retrooper.packetevents.protocol.entity.type.EntityType;
 import com.github.retrooper.packetevents.protocol.entity.type.EntityTypes;
-import org.bukkit.configuration.ConfigurationSection;
-import org.bukkit.configuration.file.YamlConfiguration;
 import org.bukkit.plugin.Plugin;
 
 import java.io.InputStream;
@@ -14,8 +16,8 @@ import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 
 /**
- * Loads entity height & eye-height metrics for all Minecraft 1.21.4+ entities so floating
- * follow targets and nametag offsets remain accurate regardless of entity type or scale.
+ * Loads entity height &amp; eye-height metrics for all Minecraft 1.21.4+ entities via {@code aether-config}
+ * so floating follow targets and nametag offsets remain accurate regardless of entity type or scale.
  */
 public final class EyeHeightRegistry {
 
@@ -27,14 +29,17 @@ public final class EyeHeightRegistry {
             if (in == null) {
                 return;
             }
-            YamlConfiguration yaml = YamlConfiguration.loadConfiguration(
-                new InputStreamReader(in, StandardCharsets.UTF_8)
+            ConfigManager cm = ConfigManager.builder().format(YamlFormat.create()).build();
+            ConfigSection root = cm.parseSection(
+                "settings/entity-heights.yml",
+                new InputStreamReader(in, StandardCharsets.UTF_8),
+                new ConfigDiagnostics()
             );
-            for (String key : yaml.getKeys(false)) {
-                ConfigurationSection section = yaml.getConfigurationSection(key);
-                if (section == null) {
+            for (String key : root.keys()) {
+                if (!root.isSection(key)) {
                     continue;
                 }
+                ConfigSection section = root.section(key);
                 EntityType type = EntityTypes.getByName(key);
                 if (type == null) {
                     continue;

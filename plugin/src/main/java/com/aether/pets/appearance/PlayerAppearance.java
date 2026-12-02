@@ -2,7 +2,7 @@ package com.aether.pets.appearance;
 
 import com.aether.packet.MetadataWriter;
 
-import com.aether.gui.item.GuiItemSpec;
+import com.aether.item.GuiItemSpec;
 import com.aether.hook.skin.SkinSource;
 import com.aether.pets.api.appearance.*;
 import com.aether.hook.skin.SkinService.ResolvedSkin;
@@ -123,7 +123,7 @@ public final class PlayerAppearance implements PetAppearance {
             if (skinService != null) {
                 Optional<ResolvedSkin> resolved = skinService.resolveMirror(owner);
                 if (resolved.isPresent()) {
-                    properties = List.of(resolved.get().toTextureProperty());
+                    properties = List.of(com.aether.packet.PacketSkinBridge.toTextureProperty(resolved.get()));
                 }
             } else {
                 User user = PacketEvents.getAPI().getPlayerManager().getUser(owner);
@@ -136,7 +136,7 @@ public final class PlayerAppearance implements PetAppearance {
         } else if (skin instanceof SkinSource.Named named && skinService != null) {
             Optional<ResolvedSkin> cached = skinService.getCachedNamed(named.identifier());
             if (cached.isPresent()) {
-                properties = List.of(cached.get().toTextureProperty());
+                properties = List.of(com.aether.packet.PacketSkinBridge.toTextureProperty(cached.get()));
             }
         }
         return new UserProfile(entityUuid, "", properties);

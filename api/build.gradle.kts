@@ -5,9 +5,11 @@ plugins {
 dependencies {
     api(platform(libs.aether.bom))
     api(libs.aether.packet)
-    compileOnly("io.papermc.paper:paper-api:1.21.4-R0.1-SNAPSHOT")
+    api(libs.aether.item)
+    api(libs.aether.hook)
+    compileOnly(libs.paper.api)
     compileOnly(libs.packetevents.spigot)
 
-    testImplementation("io.papermc.paper:paper-api:1.21.4-R0.1-SNAPSHOT")
+    testImplementation(libs.paper.api)
     testImplementation(libs.packetevents.spigot)
 }

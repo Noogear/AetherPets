@@ -1,6 +1,6 @@
 package com.aether.pets.appearance;
 
-import com.aether.gui.item.GuiItemSpec;
+import com.aether.item.GuiItemSpec;
 import com.aether.hook.skin.SkinSource;
 import com.aether.pets.api.appearance.*;
 import com.github.retrooper.packetevents.protocol.entity.type.EntityType;

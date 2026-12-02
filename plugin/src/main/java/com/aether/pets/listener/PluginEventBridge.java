@@ -66,7 +66,6 @@ public final class PluginEventBridge implements Listener {
     @EventHandler(priority = EventPriority.MONITOR)
     public void onQuit(PlayerQuitEvent event) {
         UUID uuid = event.getPlayer().getUniqueId();
-        runtime.clearRename(uuid);
         com.aether.pets.gui.PetMenuGui.clearViewer(uuid);
         runtime.skinService().invalidatePlayer(uuid);
         if (runtime.permissionService() != null) {
@@ -179,33 +178,5 @@ public final class PluginEventBridge implements Listener {
     @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
     public void onItemConsume(PlayerItemConsumeEvent event) {
         runtime.petManagerImpl().emitOwnerPulse(event.getPlayer().getUniqueId(), OwnerStateBuffer.PULSE_CONSUME);
-    }
-
-    // -------------------------------------------------------------------------
-    // GUI & Chat Nickname Input
-    // -------------------------------------------------------------------------
-
-    @EventHandler(priority = EventPriority.LOWEST)
-    public void onChat(AsyncChatEvent event) {
-        Player player = event.getPlayer();
-        if (!runtime.consumeRename(player.getUniqueId())) {
-            return;
-        }
-        event.setCancelled(true);
-        String text = PlainTextComponentSerializer.plainText().serialize(event.message()).trim();
-        runtime.scheduler().runForEntity(player, () -> {
-            MessageBundle messages = runtime.messageService();
-            if (text.equalsIgnoreCase("cancel")) {
-                messages.send(player, "pet.rename-cancelled");
-                return;
-            }
-            int maxLen = runtime.pluginConfig().settings().maxNicknameLength();
-            if (text.length() > maxLen) {
-                messages.send(player, "pet.rename-too-long", MessageBundle.unparsed("max", String.valueOf(maxLen)));
-                return;
-            }
-            runtime.petManagerImpl().setNickname(player, text);
-            messages.send(player, "pet.renamed", MessageBundle.unparsed("nickname", text));
-        }, null);
     }
 }

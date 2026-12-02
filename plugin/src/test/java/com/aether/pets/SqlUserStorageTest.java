@@ -24,7 +24,7 @@ class SqlUserStorageTest {
         SqlUserStorage storage = new SqlUserStorage(tempDir.toFile(), settings, io);
         try {
             storage.init().join();
-            assertTrue(Files.exists(tempDir.resolve("data/storage.db")));
+            assertTrue(Files.exists(tempDir.resolve("data/pets-test.db")));
 
             UUID uuid = UUID.randomUUID();
             UserPetData initial = storage.load(uuid, "allay").join();

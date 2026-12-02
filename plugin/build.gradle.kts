@@ -16,13 +16,15 @@ dependencies {
     implementation(libs.aether.database)
     implementation(libs.aether.packet)
     implementation(libs.aether.hook)
-    implementation(libs.aether.command)
+    implementation(libs.aether.item)
     implementation(libs.aether.gui)
+    implementation(libs.aether.command)
+    implementation(libs.aether.math)
 
-    compileOnly("io.papermc.paper:paper-api:1.21.4-R0.1-SNAPSHOT")
+    compileOnly(libs.paper.api)
     compileOnly(libs.packetevents.spigot)
 
-    testImplementation("io.papermc.paper:paper-api:1.21.4-R0.1-SNAPSHOT")
+    testImplementation(libs.paper.api)
     testImplementation(libs.packetevents.spigot)
     testImplementation("io.netty:netty-buffer:4.1.115.Final")
     testImplementation(libs.sqlite.jdbc)
@@ -42,8 +44,9 @@ extra["aetherRelocatePrefix"] = "com.aether.pets"
 extra["aetherMainClass"] = "com.aether.pets.AetherPetsPlugin"
 extra["aetherLoaderClass"] = "com.aether.pets.loader.AetherPetsLoader"
 extra["aetherLoaderExclude"] = "com/aether/pets/loader/**"
-extra["aetherRelocatePackages"] = listOf("config", "common", "runtime", "database", "packet", "hook", "command", "gui")
+extra["aetherRelocatePackages"] = listOf("config", "common", "runtime", "database", "packet", "hook", "item", "gui", "command", "math")
 extra["aetherIncludeSparrow"] = true
+extra["aetherIncludeAsm"] = true
 extra["aetherSlimProjects"] = listOf(":api")
 
 val dualPackagingScript = listOf(

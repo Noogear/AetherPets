@@ -1,11 +1,11 @@
 package com.aether.pets;
 
+import com.aether.command.AetherCommandRegistrar;
 import com.aether.pets.api.AetherPetsAPI;
 import com.aether.pets.listener.PluginEventBridge;
 import com.aether.pets.command.AetherPetsCommand;
 import com.aether.pets.runtime.AetherPetsRuntime;
 import com.github.retrooper.packetevents.PacketEvents;
-import io.papermc.paper.plugin.lifecycle.event.types.LifecycleEvents;
 import org.bukkit.Bukkit;
 import org.bukkit.plugin.java.JavaPlugin;
 
@@ -28,10 +28,9 @@ public final class AetherPetsPlugin extends JavaPlugin {
         Bukkit.getPluginManager().registerEvents(new PluginEventBridge(runtime), this);
         PacketEvents.getAPI().getEventManager().registerListener(runtime.interactionRouter());
 
-        getLifecycleManager().registerEventHandler(
-            LifecycleEvents.COMMANDS,
-            event -> new AetherPetsCommand(runtime).register(event.registrar())
-        );
+        AetherCommandRegistrar commandRegistrar = new AetherCommandRegistrar();
+        new AetherPetsCommand(runtime).register(commandRegistrar);
+        commandRegistrar.attachToLifecycle(this);
 
         AetherPetsAPI.setProvider(runtime);
         runtime.restoreOnlinePlayers();
@@ -39,7 +38,7 @@ public final class AetherPetsPlugin extends JavaPlugin {
         getLogger().info("AetherPets 已成功启用（Paper/Folia 1.21.4+，已加载 "
             + runtime.petManager().getDefinitions().size() + " 个宠物模板与 "
             + runtime.actionRegistry().getIds().size() + " 个动作，异步模拟线程: "
-            + runtime.eventLoops().workerCount() + "）。");
+            + runtime.eventLoops().shardCount() + "）。");
     }
 
     @Override

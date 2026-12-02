@@ -161,7 +161,7 @@ public final class FloatingNavigatorImpl implements PetNavigator {
     }
 
     /**
-     * Lock-free asynchronous navigation step driven by {@link com.aether.pets.runtime.PetEventLoop}
+     * Lock-free asynchronous navigation step driven by {@link com.aether.runtime.loop.ShardedEventLoop}
      * using pre-sampled triple-buffered {@link OwnerStateBuffer.OwnerState}.
      */
     public boolean tickAsync(

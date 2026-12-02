@@ -4,7 +4,7 @@ import com.aether.pets.runtime.AetherPetsRuntime;
 
 import com.aether.packet.MetadataWriter;
 
-import com.aether.gui.item.GuiItemSpec;
+import com.aether.item.GuiItemSpec;
 import com.aether.hook.skin.SkinSource;
 import com.aether.pets.api.appearance.*;
 import com.aether.packet.MetadataSchemaRegistry;
