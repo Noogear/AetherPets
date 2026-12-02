@@ -1,5 +1,7 @@
 package com.aether.pets.appearance;
 
+import com.aether.gui.item.GuiItemSpec;
+import com.aether.hook.skin.SkinSource;
 import com.aether.pets.api.appearance.*;
 import com.github.retrooper.packetevents.protocol.entity.type.EntityType;
 import com.github.retrooper.packetevents.protocol.entity.type.EntityTypes;
@@ -150,12 +152,12 @@ public final class AppearanceRegistryImpl implements AppearanceRegistry {
         return traits;
     }
 
-    private static Map<EquipmentSlot, ItemSpec> convertEquipment(Map<String, ItemSpec> raw) {
-        Map<EquipmentSlot, ItemSpec> result = new EnumMap<>(EquipmentSlot.class);
+    private static Map<EquipmentSlot, GuiItemSpec> convertEquipment(Map<String, GuiItemSpec> raw) {
+        Map<EquipmentSlot, GuiItemSpec> result = new EnumMap<>(EquipmentSlot.class);
         if (raw == null) {
             return result;
         }
-        for (Map.Entry<String, ItemSpec> entry : raw.entrySet()) {
+        for (Map.Entry<String, GuiItemSpec> entry : raw.entrySet()) {
             EquipmentSlot slot = parseSlot(entry.getKey());
             if (slot != null && entry.getValue() != null) {
                 result.put(slot, entry.getValue());

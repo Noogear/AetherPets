@@ -1,6 +1,6 @@
 package com.aether.pets.api.action;
 
-import com.aether.pets.api.appearance.ItemSpec;
+import com.aether.gui.item.GuiItemSpec;
 import com.aether.pets.api.appearance.MetadataTrait;
 import com.aether.pets.api.math.Vec3;
 import com.aether.pets.api.navigation.TargetProvider;
@@ -64,7 +64,7 @@ public interface ActionContext {
     ) {
     }
 
-    default void setEquipmentOverlay(EquipmentSlot slot, ItemSpec item) {
+    default void setEquipmentOverlay(EquipmentSlot slot, GuiItemSpec item) {
     }
 
     default void clearEquipmentOverlays() {

@@ -14,7 +14,7 @@ import com.aether.gui.menu.MenuParser;
 import com.aether.gui.menu.MenuSpec;
 import com.aether.pets.api.pet.PetDefinition;
 import com.aether.pets.api.pet.UserPetData;
-import com.aether.pets.appearance.ItemSpecConverter;
+import com.aether.pets.runtime.AetherPetsRuntime;
 import com.aether.pets.config.MainConfig;
 import com.aether.config.paper.MessageBundle;
 import com.aether.pets.pet.PetManagerImpl;
@@ -176,7 +176,7 @@ public final class PetMenuGui {
                 String selectedId = userData != null ? userData.selectedPetId() : "";
                 boolean isSelected = def.id().equalsIgnoreCase(selectedId);
 
-                ItemStack icon = ItemSpecConverter.toBukkit(def.displayItem(), viewer);
+                ItemStack icon = AetherPetsRuntime.ITEM_FACTORY.toBukkit(def.displayItem(), viewer);
                 ItemMeta meta = icon.getItemMeta();
                 if (meta != null) {
                     MenuIconSpec dotIcon = cachedAssets != null && cachedAssets.menuSpec() != null ? cachedAssets.menuSpec().icon('.') : null;
@@ -296,13 +296,13 @@ public final class PetMenuGui {
             long throttleMs = menuSpec != null ? menuSpec.minClickDelayMs() : 120L;
             int pageSize = Math.max(1, countDots(layoutRows));
 
-            GuiItemSpec borderSpec = iconDisplay(menuSpec, '#');
+            GuiItemSpec borderSpec = menuSpec.iconDisplay('#');
             ItemStack borderStack = borderSpec != null
                 ? GuiItems.fromSpec(borderSpec, guiCfg.border().material(), Component.text(" "), List.of(), false, null)
                 : renderButton(messages, guiCfg.border());
             Item borderItem = Item.simple(borderStack);
 
-            GuiItemSpec enableSpec = iconDisplay(menuSpec, 'E');
+            GuiItemSpec enableSpec = menuSpec.iconDisplay('E');
             Item enableBtn = Item.builder()
                 .setItemProvider(ctx -> {
                     Player viewer = ctx.player();
@@ -336,7 +336,7 @@ public final class PetMenuGui {
                 })
                 .build();
 
-            GuiItemSpec randomSpec = iconDisplay(menuSpec, 'R');
+            GuiItemSpec randomSpec = menuSpec.iconDisplay('R');
             Item randomBtn = Item.builder()
                 .setItemProvider(ctx -> {
                     Player viewer = ctx.player();
@@ -374,7 +374,7 @@ public final class PetMenuGui {
                 })
                 .build();
 
-            GuiItemSpec nickSpec = iconDisplay(menuSpec, 'N');
+            GuiItemSpec nickSpec = menuSpec.iconDisplay('N');
             Item nickBtn = Item.builder()
                 .setItemProvider(ctx -> {
                     Player viewer = ctx.player();
@@ -443,7 +443,7 @@ public final class PetMenuGui {
                 menuSpec,
                 structure, pageSize, throttleMs, title,
                 borderStack, borderItem,
-                iconDisplay(menuSpec, '<'), iconDisplay(menuSpec, '>'),
+                menuSpec.iconDisplay('<'), menuSpec.iconDisplay('>'),
                 enableBtn, randomBtn, nickBtn
             );
             return cachedAssets;

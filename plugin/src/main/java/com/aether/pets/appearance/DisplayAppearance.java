@@ -1,7 +1,11 @@
 package com.aether.pets.appearance;
 
+import com.aether.pets.runtime.AetherPetsRuntime;
+
 import com.aether.packet.MetadataWriter;
 
+import com.aether.gui.item.GuiItemSpec;
+import com.aether.hook.skin.SkinSource;
 import com.aether.pets.api.appearance.*;
 import com.aether.packet.MetadataSchemaRegistry;
 import com.github.retrooper.packetevents.protocol.entity.data.EntityDataTypes;
@@ -25,7 +29,7 @@ public final class DisplayAppearance implements PetAppearance {
 
     private final EntityType entityType;
     private final double scale;
-    private final @Nullable ItemSpec displayItem;
+    private final @Nullable GuiItemSpec displayItem;
     private final byte billboardOrdinal;
     private final @Nullable String blockStateSpec;
     private final List<MetadataTrait> traits;
@@ -33,7 +37,7 @@ public final class DisplayAppearance implements PetAppearance {
     public DisplayAppearance(
         EntityType entityType,
         double scale,
-        @Nullable ItemSpec displayItem,
+        @Nullable GuiItemSpec displayItem,
         byte billboardOrdinal,
         List<MetadataTrait> traits
     ) {
@@ -43,7 +47,7 @@ public final class DisplayAppearance implements PetAppearance {
     public DisplayAppearance(
         EntityType entityType,
         double scale,
-        @Nullable ItemSpec displayItem,
+        @Nullable GuiItemSpec displayItem,
         byte billboardOrdinal,
         @Nullable String blockStateSpec,
         List<MetadataTrait> traits
@@ -56,7 +60,7 @@ public final class DisplayAppearance implements PetAppearance {
         this.traits = List.copyOf(traits);
     }
 
-    public @Nullable ItemSpec displayItem() {
+    public @Nullable GuiItemSpec displayItem() {
         return displayItem;
     }
 
@@ -91,7 +95,7 @@ public final class DisplayAppearance implements PetAppearance {
     }
 
     @Override
-    public Map<EquipmentSlot, ItemSpec> equipment() {
+    public Map<EquipmentSlot, GuiItemSpec> equipment() {
         return Map.of();
     }
 
@@ -109,7 +113,7 @@ public final class DisplayAppearance implements PetAppearance {
             writer.setCustomRaw(
                 MetadataSchemaRegistry.ITEM_DISPLAY_ITEM,
                 EntityDataTypes.ITEMSTACK,
-                ItemSpecConverter.toPacketEvents(displayItem, owner)
+                AetherPetsRuntime.ITEM_FACTORY.toPacket(displayItem, owner)
             );
             writer.setCustomRaw(MetadataSchemaRegistry.ITEM_DISPLAY_TYPE, EntityDataTypes.BYTE, (byte) 8); // FIXED
         } else if (entityType.equals(EntityTypes.BLOCK_DISPLAY)) {

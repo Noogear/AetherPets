@@ -2,6 +2,8 @@ package com.aether.pets.appearance;
 
 import com.aether.packet.MetadataWriter;
 
+import com.aether.gui.item.GuiItemSpec;
+import com.aether.hook.skin.SkinSource;
 import com.aether.pets.api.appearance.*;
 import com.github.retrooper.packetevents.protocol.entity.pose.EntityPose;
 import com.github.retrooper.packetevents.protocol.entity.type.EntityType;
@@ -23,7 +25,7 @@ public final class ArmorStandAppearance implements PetAppearance {
     private final boolean arms;
     private final boolean marker;
     private final List<MetadataTrait> traits;
-    private final Map<EquipmentSlot, ItemSpec> equipment;
+    private final Map<EquipmentSlot, GuiItemSpec> equipment;
 
     public ArmorStandAppearance(
         double scale,
@@ -32,7 +34,7 @@ public final class ArmorStandAppearance implements PetAppearance {
         boolean arms,
         boolean marker,
         List<MetadataTrait> traits,
-        Map<EquipmentSlot, ItemSpec> equipment
+        Map<EquipmentSlot, GuiItemSpec> equipment
     ) {
         this.scale = scale;
         this.visible = visible;
@@ -40,7 +42,7 @@ public final class ArmorStandAppearance implements PetAppearance {
         this.arms = arms;
         this.marker = marker;
         this.traits = List.copyOf(traits);
-        EnumMap<EquipmentSlot, ItemSpec> copy = new EnumMap<>(EquipmentSlot.class);
+        EnumMap<EquipmentSlot, GuiItemSpec> copy = new EnumMap<>(EquipmentSlot.class);
         if (equipment != null) {
             copy.putAll(equipment);
         }
@@ -82,7 +84,7 @@ public final class ArmorStandAppearance implements PetAppearance {
     }
 
     @Override
-    public Map<EquipmentSlot, ItemSpec> equipment() {
+    public Map<EquipmentSlot, GuiItemSpec> equipment() {
         return equipment;
     }
 

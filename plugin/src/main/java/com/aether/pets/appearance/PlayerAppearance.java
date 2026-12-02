@@ -2,6 +2,8 @@ package com.aether.pets.appearance;
 
 import com.aether.packet.MetadataWriter;
 
+import com.aether.gui.item.GuiItemSpec;
+import com.aether.hook.skin.SkinSource;
 import com.aether.pets.api.appearance.*;
 import com.aether.hook.skin.SkinService.ResolvedSkin;
 import com.aether.hook.skin.SkinService;
@@ -27,27 +29,27 @@ public final class PlayerAppearance implements PetAppearance {
     private static final byte ALL_SKIN_LAYERS = 0x7F;
 
     private final double scale;
-    private final @Nullable SkinSpec skin;
+    private final @Nullable SkinSource skin;
     private final List<MetadataTrait> traits;
-    private final Map<EquipmentSlot, ItemSpec> equipment;
+    private final Map<EquipmentSlot, GuiItemSpec> equipment;
 
     public PlayerAppearance(
         double scale,
-        @Nullable SkinSpec skin,
+        @Nullable SkinSource skin,
         List<MetadataTrait> traits,
-        Map<EquipmentSlot, ItemSpec> equipment
+        Map<EquipmentSlot, GuiItemSpec> equipment
     ) {
         this.scale = scale;
         this.skin = skin;
         this.traits = List.copyOf(traits);
-        EnumMap<EquipmentSlot, ItemSpec> copy = new EnumMap<>(EquipmentSlot.class);
+        EnumMap<EquipmentSlot, GuiItemSpec> copy = new EnumMap<>(EquipmentSlot.class);
         if (equipment != null) {
             copy.putAll(equipment);
         }
         this.equipment = Collections.unmodifiableMap(copy);
     }
 
-    public @Nullable SkinSpec skin() {
+    public @Nullable SkinSource skin() {
         return skin;
     }
 
@@ -82,7 +84,7 @@ public final class PlayerAppearance implements PetAppearance {
     }
 
     @Override
-    public Map<EquipmentSlot, ItemSpec> equipment() {
+    public Map<EquipmentSlot, GuiItemSpec> equipment() {
         return equipment;
     }
 
@@ -117,7 +119,7 @@ public final class PlayerAppearance implements PetAppearance {
 
     public UserProfile buildUserProfile(UUID entityUuid, Player owner, @Nullable SkinService skinService) {
         List<TextureProperty> properties = List.of();
-        if (skin instanceof SkinSpec.Mirror) {
+        if (skin instanceof SkinSource.Mirror) {
             if (skinService != null) {
                 Optional<ResolvedSkin> resolved = skinService.resolveMirror(owner);
                 if (resolved.isPresent()) {
@@ -129,9 +131,9 @@ public final class PlayerAppearance implements PetAppearance {
                     properties = user.getProfile().getTextureProperties();
                 }
             }
-        } else if (skin instanceof SkinSpec.Texture texture) {
+        } else if (skin instanceof SkinSource.Texture texture) {
             properties = List.of(new TextureProperty("textures", texture.value(), texture.signature()));
-        } else if (skin instanceof SkinSpec.Named named && skinService != null) {
+        } else if (skin instanceof SkinSource.Named named && skinService != null) {
             Optional<ResolvedSkin> cached = skinService.getCachedNamed(named.identifier());
             if (cached.isPresent()) {
                 properties = List.of(cached.get().toTextureProperty());

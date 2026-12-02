@@ -9,7 +9,7 @@ import com.aether.pets.action.NativeActions;
 import com.aether.pets.api.action.ActionCategory;
 import com.aether.pets.api.action.ActionContext;
 import com.aether.pets.api.action.PetAction;
-import com.aether.pets.api.appearance.ItemSpec;
+import com.aether.gui.item.GuiItemSpec;
 import com.aether.pets.appearance.AppearanceRegistryImpl;
 import com.aether.packet.MetadataSchemaRegistry;
 import com.github.retrooper.packetevents.protocol.entity.pose.EntityPose;
@@ -718,7 +718,7 @@ public final class ActionScriptCompiler {
                     diagnostics.warn(DiagnosticCategory.TYPE, span, path, "动作 '" + actionId + "' equip 槽位或物品无效: " + rawLine);
                     return null;
                 }
-                return ActionOp.equipment(slot, ItemSpec.simple(mat));
+                return ActionOp.equipment(slot, GuiItemSpec.simple(mat.name()));
             }
             case "limb" -> {
                 if (tokens.length < 3) {

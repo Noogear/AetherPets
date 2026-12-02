@@ -11,7 +11,7 @@ import com.aether.pets.action.script.ActionTriggerConfig;
 import com.aether.pets.action.script.ActionTriggerConfig.*;
 import com.aether.pets.api.action.*;
 import com.aether.pets.api.appearance.PetAppearance;
-import com.aether.pets.api.appearance.SkinSpec;
+import com.aether.hook.skin.SkinSource;
 import com.aether.pets.api.math.Rotation;
 import com.aether.pets.api.math.Vec3;
 import com.aether.pets.api.navigation.PetNavigator;
@@ -71,9 +71,9 @@ class FeatureExpansionTest {
             SkinService skinService = new SkinService(bridge, io);
             assertFalse(skinService.isSkinsRestorerActive());
             assertTrue(skinService.resolveMirror(null).isEmpty());
-            assertTrue(skinService.resolveNamedAsync("url:https://example.com/skin.png").join().isEmpty());
+            assertTrue(skinService.resolveByNameAsync("url:https://example.com/skin.png").join().isEmpty());
 
-            assertInstanceOf(SkinSpec.Named.class, SkinSpec.named("name:Notch"));
+            assertInstanceOf(SkinSource.Named.class, new SkinSource.Named("name:Notch"));
         } finally {
             io.shutdownAndAwait(2_000L);
         }

@@ -15,7 +15,7 @@ import com.aether.pets.api.interaction.InteractionRegistry;
 import com.aether.pets.api.pet.PetManager;
 import com.aether.pets.appearance.AppearanceRegistryImpl;
 import com.aether.pets.appearance.EyeHeightRegistry;
-import com.aether.pets.appearance.ItemSpecConverter;
+import com.aether.packet.PacketItemFactory;
 import com.aether.pets.config.MainConfig;
 import com.aether.config.paper.MessageBundle;
 import com.aether.pets.config.PluginConfig;
@@ -42,6 +42,7 @@ import com.aether.hook.skin.SkinsRestorerBridge;
 import com.aether.pets.storage.SqlUserStorage;
 import com.aether.pets.storage.UserStorage;
 import com.aether.pets.storage.YamlUserStorage;
+import com.aether.packet.PacketItemFactory;
 import com.aether.packet.SpatialViewerTracker;
 import net.kyori.adventure.text.logger.slf4j.ComponentLogger;
 import org.bukkit.Bukkit;
@@ -56,6 +57,8 @@ import java.util.logging.Level;
  * consolidating plugin initialization, shared IO, and the dedicated pet simulation EventLoop.
  */
 public final class AetherPetsRuntime implements AetherPetsAPI.Provider {
+
+    public static final PacketItemFactory ITEM_FACTORY = new PacketItemFactory();
 
     private final JavaPlugin plugin;
     private final ComponentLogger logger;
@@ -133,7 +136,7 @@ public final class AetherPetsRuntime implements AetherPetsAPI.Provider {
         );
         this.skinsRestorerBridge = new SkinsRestorerBridge();
         this.skinService = new SkinService(skinsRestorerBridge, ioExecutor);
-        ItemSpecConverter.bindSkinService(skinService);
+        AetherPetsRuntime.ITEM_FACTORY.bindSkinService(skinService);
 
         this.userStorage = createStorage(pluginConfig.database());
         try {
@@ -164,7 +167,7 @@ public final class AetherPetsRuntime implements AetherPetsAPI.Provider {
             plugin,
             plugin.getSLF4JLogger(),
             ownerUuid -> {
-                skinService.invalidateMirror(ownerUuid);
+                skinService.invalidatePlayer(ownerUuid);
                 petManager.refreshLiveSkin(ownerUuid);
             }
         );
@@ -191,8 +194,8 @@ public final class AetherPetsRuntime implements AetherPetsAPI.Provider {
             var msgRes = messageService.reload();
             PaperDiagnostics.flush(msgRes.diagnostics(), logger);
 
-            skinService.clearCaches();
-            ItemSpecConverter.clearCache();
+            skinService.clearCache();
+            AetherPetsRuntime.ITEM_FACTORY.clearCache();
             PluginConfig.ReloadReport cfgReport = pluginConfig.reload();
             actionRegistry.applyCompiledCatalog(
                 pluginConfig.actionCatalog().blueprints(),

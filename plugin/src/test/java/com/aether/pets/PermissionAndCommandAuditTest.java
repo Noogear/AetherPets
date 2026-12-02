@@ -4,7 +4,7 @@ import com.aether.config.core.ConfigManager;
 import com.aether.config.core.ResourceProvider;
 import com.aether.pets.action.ActionRegistryImpl;
 import com.aether.pets.api.appearance.AppearanceRegistry;
-import com.aether.pets.api.appearance.ItemSpec;
+import com.aether.gui.item.GuiItemSpec;
 import com.aether.pets.api.math.Vec3;
 import com.aether.pets.api.pet.PetDefinition;
 import com.aether.pets.appearance.EntityCapabilities;
@@ -187,7 +187,7 @@ class PermissionAndCommandAuditTest {
             true,
             0.8f,
             0.9f,
-            ItemSpec.simple(Material.COOKIE),
+            GuiItemSpec.simple("COOKIE"),
             List.of(),
             null
         );

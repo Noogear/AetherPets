@@ -8,9 +8,9 @@ import com.aether.pets.action.script.ActionTriggerConfig;
 import com.aether.pets.action.script.CompiledActionPool;
 import com.aether.pets.api.action.ActionStateMachine;
 import com.aether.pets.api.action.PetAction;
-import com.aether.pets.api.appearance.ItemSpec;
+import com.aether.gui.item.GuiItemSpec;
 import com.aether.pets.api.appearance.PetAppearance;
-import com.aether.pets.api.appearance.SkinSpec;
+import com.aether.hook.skin.SkinSource;
 import com.aether.pets.api.event.PetDespawnEvent;
 import com.aether.pets.api.math.Rotation;
 import com.aether.pets.api.math.Vec3;
@@ -21,7 +21,7 @@ import com.aether.pets.api.pet.UserPetData;
 import com.aether.pets.appearance.ArmorStandAppearance;
 import com.aether.pets.appearance.DisplayAppearance;
 import com.aether.pets.appearance.EntityCapabilities;
-import com.aether.pets.appearance.ItemSpecConverter;
+import com.aether.pets.runtime.AetherPetsRuntime;
 import com.aether.pets.appearance.PlayerAppearance;
 import com.aether.pets.config.MainConfig;
 import com.aether.config.paper.MessageBundle;
@@ -209,8 +209,8 @@ public final class ActivePetImpl implements ActivePet {
 
     private void applyTemplateAndUserEquipment(Player owner, UserPetData userData) {
         var primary = entityGroup.primary();
-        for (Map.Entry<EquipmentSlot, ItemSpec> entry : appearance.equipment().entrySet()) {
-            primary.setEquipment(entry.getKey(), ItemSpecConverter.toPacketEvents(entry.getValue(), owner));
+        for (Map.Entry<EquipmentSlot, GuiItemSpec> entry : appearance.equipment().entrySet()) {
+            primary.setEquipment(entry.getKey(), AetherPetsRuntime.ITEM_FACTORY.toPacket(entry.getValue(), owner));
         }
 
         if (userData == null) {
@@ -278,9 +278,9 @@ public final class ActivePetImpl implements ActivePet {
         }
 
         // Resolve async named/URL skin textures off-thread without delaying initial pet spawn
-        if (appearance instanceof PlayerAppearance playerApp && playerApp.skin() instanceof SkinSpec.Named named) {
+        if (appearance instanceof PlayerAppearance playerApp && playerApp.skin() instanceof SkinSource.Named named) {
             if (runtime.skinService().getCachedNamed(named.identifier()).isEmpty()) {
-                runtime.skinService().resolveNamedAsync(named.identifier()).thenAccept(resolvedOpt ->
+                runtime.skinService().resolveByNameAsync(named.identifier()).thenAccept(resolvedOpt ->
                     resolvedOpt.ifPresent(resolved -> eventLoop.execute(() -> {
                         if (spawned.get()) {
                             UserProfile nextProfile = new UserProfile(
@@ -329,7 +329,7 @@ public final class ActivePetImpl implements ActivePet {
     }
 
     public void refreshMirrorSkinAsync() {
-        if (!(appearance instanceof PlayerAppearance playerApp) || !(playerApp.skin() instanceof SkinSpec.Mirror)) {
+        if (!(appearance instanceof PlayerAppearance playerApp) || !(playerApp.skin() instanceof SkinSource.Mirror)) {
             return;
         }
         Player owner = owner();
@@ -764,13 +764,13 @@ public final class ActivePetImpl implements ActivePet {
                 primary.metadata().set(
                     MetadataSchemaRegistry.ITEM_DISPLAY_ITEM,
                     EntityDataTypes.ITEMSTACK,
-                    ItemSpecConverter.toPacketEvents(displayApp.displayItem(), owner)
+                    AetherPetsRuntime.ITEM_FACTORY.toPacket(displayApp.displayItem(), owner)
                 );
                 return;
             }
             primary.clearEquipment();
-            for (Map.Entry<EquipmentSlot, ItemSpec> entry : appearance.equipment().entrySet()) {
-                primary.setEquipment(entry.getKey(), ItemSpecConverter.toPacketEvents(entry.getValue(), owner));
+            for (Map.Entry<EquipmentSlot, GuiItemSpec> entry : appearance.equipment().entrySet()) {
+                primary.setEquipment(entry.getKey(), AetherPetsRuntime.ITEM_FACTORY.toPacket(entry.getValue(), owner));
             }
         });
     }

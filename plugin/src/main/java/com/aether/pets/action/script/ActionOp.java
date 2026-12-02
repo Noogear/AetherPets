@@ -1,7 +1,7 @@
 package com.aether.pets.action.script;
 
 import com.aether.pets.api.action.ActionContext;
-import com.aether.pets.api.appearance.ItemSpec;
+import com.aether.gui.item.GuiItemSpec;
 import com.aether.pets.api.appearance.MetadataTrait;
 import com.aether.pets.appearance.EntityCapabilities;
 import com.github.retrooper.packetevents.protocol.entity.pose.EntityPose;
@@ -68,7 +68,7 @@ public final class ActionOp {
     private final @Nullable ActionContext.EntityAnimation animation;
     private final @Nullable ActionContext.Limb limb;
     private final @Nullable EquipmentSlot equipSlot;
-    private final @Nullable ItemSpec equipItem;
+    private final @Nullable GuiItemSpec equipItem;
     private final @Nullable Set<EntityType> allowedEntities;
     private final double ox;
     private final double oy;
@@ -92,7 +92,7 @@ public final class ActionOp {
         @Nullable ActionContext.EntityAnimation animation,
         @Nullable ActionContext.Limb limb,
         @Nullable EquipmentSlot equipSlot,
-        @Nullable ItemSpec equipItem,
+        @Nullable GuiItemSpec equipItem,
         @Nullable Set<EntityType> allowedEntities,
         double ox,
         double oy,
@@ -161,7 +161,7 @@ public final class ActionOp {
             0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0);
     }
 
-    public static ActionOp equipment(EquipmentSlot slot, ItemSpec item) {
+    public static ActionOp equipment(EquipmentSlot slot, GuiItemSpec item) {
         return new ActionOp(OP_EQUIP, null, null, null, null, null, null, slot, item, null,
             0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0);
     }

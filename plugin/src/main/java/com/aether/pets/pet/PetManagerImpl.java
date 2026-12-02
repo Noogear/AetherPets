@@ -7,9 +7,9 @@ import com.aether.pets.api.action.ActionResult;
 import com.aether.pets.api.action.PetAction;
 import com.aether.pets.api.action.StopReason;
 import com.aether.pets.api.appearance.AppearanceRegistry;
-import com.aether.pets.api.appearance.ItemSpec;
+import com.aether.gui.item.GuiItemSpec;
 import com.aether.pets.api.appearance.PetAppearance;
-import com.aether.pets.api.appearance.SkinSpec;
+import com.aether.hook.skin.SkinSource;
 import com.aether.pets.api.event.PetSpawnEvent;
 import com.aether.pets.api.event.PetSwitchEvent;
 import com.aether.pets.api.math.Vec3;
@@ -18,7 +18,7 @@ import com.aether.pets.api.pet.PetDefinition;
 import com.aether.pets.api.pet.PetManager;
 import com.aether.pets.api.pet.UserPetData;
 import com.aether.pets.appearance.AppearanceRegistryImpl;
-import com.aether.pets.appearance.ItemSpecConverter;
+import com.aether.pets.runtime.AetherPetsRuntime;
 import com.aether.pets.config.PluginConfig;
 import com.aether.pets.runtime.AetherPetsRuntime;
 import com.github.retrooper.packetevents.protocol.entity.type.EntityType;
@@ -430,8 +430,8 @@ public final class PetManagerImpl implements PetManager {
                     true,
                     true,
                     true,
-                    entityType.equals(EntityTypes.PLAYER) ? SkinSpec.mirror() : null,
-                    entityType.equals(EntityTypes.ITEM_DISPLAY) ? ItemSpec.simple(Material.AMETHYST_CLUSTER) : null,
+                    entityType.equals(EntityTypes.PLAYER) ? SkinSource.MIRROR : null,
+                    entityType.equals(EntityTypes.ITEM_DISPLAY) ? GuiItemSpec.simple("AMETHYST_CLUSTER") : null,
                     Map.of(),
                     Map.of()
                 );
@@ -448,7 +448,7 @@ public final class PetManagerImpl implements PetManager {
                     true,
                     0.8f,
                     0.9f,
-                    ItemSpec.simple(Material.AMETHYST_CLUSTER),
+                    GuiItemSpec.simple("AMETHYST_CLUSTER"),
                     List.of(),
                     null
                 );
@@ -622,7 +622,7 @@ public final class PetManagerImpl implements PetManager {
     }
 
     public PluginConfig.ReloadReport reloadWithReport() {
-        ItemSpecConverter.clearCache();
+        AetherPetsRuntime.ITEM_FACTORY.clearCache();
         PluginConfig.ReloadReport report = runtime.pluginConfig().reload();
         applyPostReloadUpdates();
         return report;
@@ -630,7 +630,7 @@ public final class PetManagerImpl implements PetManager {
 
     public CompletableFuture<PluginConfig.ReloadReport> reloadAsync() {
         return runtime.ioExecutor().supplyAsync(() -> {
-            ItemSpecConverter.clearCache();
+            AetherPetsRuntime.ITEM_FACTORY.clearCache();
             return runtime.pluginConfig().reload();
         }).thenApply(report -> {
             applyPostReloadUpdates();

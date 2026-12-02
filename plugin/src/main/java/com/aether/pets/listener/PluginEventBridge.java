@@ -68,7 +68,7 @@ public final class PluginEventBridge implements Listener {
         UUID uuid = event.getPlayer().getUniqueId();
         runtime.clearRename(uuid);
         com.aether.pets.gui.PetMenuGui.clearViewer(uuid);
-        runtime.skinService().invalidateMirror(uuid);
+        runtime.skinService().invalidatePlayer(uuid);
         if (runtime.permissionService() != null) {
             runtime.permissionService().invalidate(uuid);
         }

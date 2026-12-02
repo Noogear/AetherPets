@@ -1,5 +1,8 @@
 package com.aether.pets.api.appearance;
 
+import com.aether.gui.item.GuiItemSpec;
+import com.aether.hook.skin.SkinSource;
+
 import org.jetbrains.annotations.Nullable;
 
 import java.util.Optional;
@@ -32,9 +35,9 @@ public interface AppearanceRegistry {
         boolean smallArmorStand,
         boolean armorStandArms,
         boolean armorStandMarker,
-        @Nullable SkinSpec skin,
-        @Nullable ItemSpec displayItem,
-        java.util.Map<String, ItemSpec> equipment,
+        @Nullable SkinSource skin,
+        @Nullable GuiItemSpec displayItem,
+        java.util.Map<String, GuiItemSpec> equipment,
         java.util.Map<String, Object> properties
     ) {
     }

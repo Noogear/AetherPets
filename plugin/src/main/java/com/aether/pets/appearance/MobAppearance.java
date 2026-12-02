@@ -2,6 +2,8 @@ package com.aether.pets.appearance;
 
 import com.aether.packet.MetadataWriter;
 
+import com.aether.gui.item.GuiItemSpec;
+import com.aether.hook.skin.SkinSource;
 import com.aether.pets.api.appearance.*;
 import com.aether.packet.MetadataSchemaRegistry;
 import com.github.retrooper.packetevents.protocol.entity.data.EntityDataTypes;
@@ -28,7 +30,7 @@ public class MobAppearance implements PetAppearance {
     private final double eyeHeight;
     private final boolean visible;
     private final List<MetadataTrait> traits;
-    private final Map<EquipmentSlot, ItemSpec> equipment;
+    private final Map<EquipmentSlot, GuiItemSpec> equipment;
 
     public MobAppearance(
         String typeId,
@@ -37,7 +39,7 @@ public class MobAppearance implements PetAppearance {
         double eyeHeight,
         boolean visible,
         List<MetadataTrait> traits,
-        Map<EquipmentSlot, ItemSpec> equipment
+        Map<EquipmentSlot, GuiItemSpec> equipment
     ) {
         this.typeId = typeId;
         this.entityType = entityType;
@@ -46,7 +48,7 @@ public class MobAppearance implements PetAppearance {
         this.eyeHeight = eyeHeight;
         this.visible = visible;
         this.traits = List.copyOf(traits);
-        EnumMap<EquipmentSlot, ItemSpec> copy = new EnumMap<>(EquipmentSlot.class);
+        EnumMap<EquipmentSlot, GuiItemSpec> copy = new EnumMap<>(EquipmentSlot.class);
         if (equipment != null) {
             copy.putAll(equipment);
         }
@@ -84,7 +86,7 @@ public class MobAppearance implements PetAppearance {
     }
 
     @Override
-    public Map<EquipmentSlot, ItemSpec> equipment() {
+    public Map<EquipmentSlot, GuiItemSpec> equipment() {
         return equipment;
     }
 

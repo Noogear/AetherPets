@@ -6,8 +6,9 @@ import com.aether.config.paper.PaperCodecs;
 import com.aether.config.view.ConfigSection;
 import com.aether.config.view.ConfigValue;
 import com.aether.pets.api.appearance.AppearanceRegistry;
-import com.aether.pets.api.appearance.ItemSpec;
-import com.aether.pets.api.appearance.SkinSpec;
+import com.aether.gui.item.GuiItemSpec;
+import com.aether.gui.menu.MenuParser;
+import com.aether.hook.skin.SkinSource;
 import com.aether.pets.api.math.Vec3;
 import com.aether.pets.api.pet.PetDefinition;
 import org.bukkit.Material;
@@ -83,9 +84,9 @@ public final class PetProfileParser {
         boolean arms = appSec.getBoolean("arms", true);
         boolean defaultMarker = mainConfig.interaction().hitboxMode() != MainConfig.HitboxMode.NATIVE;
         boolean marker = appSec.getBoolean("marker", defaultMarker);
-        SkinSpec skin = parseSkin(appSec.getString("skin", null), appSec.getString("skin-signature", null));
+        SkinSource skin = parseSkin(appSec.getString("skin", null), appSec.getString("skin-signature", null));
 
-        Map<String, ItemSpec> equipment = new LinkedHashMap<>();
+        Map<String, GuiItemSpec> equipment = new LinkedHashMap<>();
         ConfigSection eqSec = appSec.section("equipment");
         if (!eqSec.isEmpty()) {
             eqSec.warnUnknownKeys(EQUIPMENT_KEYS);
@@ -108,9 +109,9 @@ public final class PetProfileParser {
         }
 
         // 2. Menu display item
-        ItemSpec displayItem = section.isSection("menu-item")
+        GuiItemSpec displayItem = section.isSection("menu-item")
             ? parseItem(section.section("menu-item"), Material.ALLAY_SPAWN_EGG)
-            : ItemSpec.simple(Material.ALLAY_SPAWN_EGG);
+            : GuiItemSpec.simple("ALLAY_SPAWN_EGG");
 
         AppearanceRegistry.AppearanceSpec appearanceSpec = new AppearanceRegistry.AppearanceSpec(
             appearanceType,
@@ -181,67 +182,37 @@ public final class PetProfileParser {
         ));
     }
 
-    private static @Nullable SkinSpec parseSkin(@Nullable String value, @Nullable String signature) {
+    private static @Nullable SkinSource parseSkin(@Nullable String value, @Nullable String signature) {
         if (value == null || value.isBlank()) {
             return null;
         }
-        String trimmed = value.trim();
-        if (trimmed.equalsIgnoreCase("mirror")) {
-            return SkinSpec.mirror();
+        if (signature != null && !signature.isBlank()) {
+            return new SkinSource.Texture(value.trim(), signature.trim());
         }
-        if (trimmed.regionMatches(true, 0, "name:", 0, 5)
-            || trimmed.regionMatches(true, 0, "url:", 0, 4)
-            || trimmed.startsWith("http://")
-            || trimmed.startsWith("https://")) {
-            return SkinSpec.named(trimmed);
-        }
-        return SkinSpec.texture(trimmed, signature);
+        return SkinSource.parse(value);
     }
-
-    private static ItemSpec parseItem(ConfigSection sec, Material fallbackMaterial) {
+    private static GuiItemSpec parseItem(ConfigSection sec, Material fallbackMaterial) {
         sec.warnUnknownKeys(ITEM_KEYS);
-        Material material = sec.decode("material", PaperCodecs.MATERIAL, fallbackMaterial);
-        if (material == null) {
-            material = fallbackMaterial;
+        GuiItemSpec base = MenuParser.parseDisplay(sec);
+        String mat = base.material() != null ? base.material() : fallbackMaterial.name();
+        String head = base.head();
+        String tex = sec.getString("texture", null);
+        String sig = sec.getString("signature", null);
+        if (head == null && tex != null && !tex.isBlank()) {
+            head = (sig != null && !sig.isBlank()) ? "base64:" + tex.trim() + "|" + sig.trim() : tex.trim();
         }
-
-        String displayName = sec.getString("name", null);
-        List<String> lore = sec.getStringList("lore");
-        Integer customModelData = sec.has("custom-model-data")
-            ? sec.getInt("custom-model-data", 0, 0, Integer.MAX_VALUE)
-            : null;
-
-        Integer leatherRgb = null;
-        if (sec.has("color")) {
-            ConfigValue colorVal = sec.valueExact("color");
-            String raw = colorVal.asString(null);
-            if (raw != null && !raw.isBlank()) {
-                String clean = raw.trim();
-                if (clean.startsWith("#")) clean = clean.substring(1);
-                try {
-                    leatherRgb = Integer.parseInt(clean, 16) & 0xFFFFFF;
-                } catch (NumberFormatException ignored) {
-                    sec.diagnostics().warn(
-                        DiagnosticCategory.TYPE,
-                        colorVal.span(),
-                        colorVal.path(),
-                        "无效的十六进制颜色 '" + raw + "'，期望格式如 '7EB173'。"
-                    );
-                }
-            }
-        }
-
-        SkinSpec skullSkin = parseSkin(sec.getString("texture", null), sec.getString("signature", null));
-
-        String trimMaterial = null;
-        String trimPattern = null;
+        String trimMaterial = base.trimMaterial();
+        String trimPattern = base.trimPattern();
         if (sec.isSection("trim")) {
             ConfigSection trimSec = sec.section("trim");
             trimSec.warnUnknownKeys(TRIM_KEYS);
-            trimMaterial = trimSec.getString("material", null);
-            trimPattern = trimSec.getString("pattern", null);
+            trimMaterial = trimSec.getString("material", trimMaterial);
+            trimPattern = trimSec.getString("pattern", trimPattern);
         }
-
-        return new ItemSpec(material, displayName, lore, customModelData, leatherRgb, skullSkin, trimMaterial, trimPattern);
+        return new GuiItemSpec(
+            mat, base.amount(), base.name(), base.lore(), base.glow(), base.hideTooltip(),
+            base.itemModel(), base.customModelData(), head, base.color(), base.itemFlags(),
+            base.clickSound(), base.enchantments(), trimMaterial, trimPattern
+        );
     }
 }

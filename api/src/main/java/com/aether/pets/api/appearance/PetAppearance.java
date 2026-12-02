@@ -1,5 +1,8 @@
 package com.aether.pets.api.appearance;
 
+import com.aether.gui.item.GuiItemSpec;
+import com.aether.hook.skin.SkinSource;
+
 import com.aether.packet.MetadataWriter;
 
 import com.github.retrooper.packetevents.protocol.entity.pose.EntityPose;
@@ -28,7 +31,7 @@ public interface PetAppearance {
 
     List<MetadataTrait> traits();
 
-    Map<EquipmentSlot, ItemSpec> equipment();
+    Map<EquipmentSlot, GuiItemSpec> equipment();
 
     void applyInitialState(MetadataWriter writer, Player owner);
 
