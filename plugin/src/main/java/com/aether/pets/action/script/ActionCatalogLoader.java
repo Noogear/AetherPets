@@ -5,11 +5,13 @@ import com.aether.config.core.ResourceProvider;
 import com.aether.config.diagnostic.ConfigDiagnostics;
 import com.aether.config.diagnostic.DiagnosticCategory;
 import com.aether.config.node.SourceSpan;
+import com.aether.config.paper.MessageBundle;
 import com.aether.config.view.ConfigSection;
 import com.aether.pets.appearance.AppearanceRegistryImpl;
 import com.aether.packet.MetadataSchemaRegistry;
 import com.github.retrooper.packetevents.protocol.entity.type.EntityType;
 import org.bukkit.Material;
+import org.jetbrains.annotations.Nullable;
 
 import java.io.IOException;
 import java.io.InputStream;
@@ -53,28 +55,40 @@ public final class ActionCatalogLoader {
         ResourceProvider resources,
         MetadataSchemaRegistry schema
     ) {
+        return loadFromDirectory(configManager, dataDirectory, resources, schema, null);
+    }
+
+    public static LoadedCatalog loadFromDirectory(
+        ConfigManager configManager,
+        Path dataDirectory,
+        ResourceProvider resources,
+        MetadataSchemaRegistry schema,
+        @Nullable MessageBundle messages
+    ) {
         ConfigDiagnostics diagnostics = new ConfigDiagnostics();
         Path actionsDir = dataDirectory.resolve("actions");
-        seedDefaults(actionsDir, resources, diagnostics);
+        seedDefaults(actionsDir, resources, diagnostics, messages);
 
         ActionTriggerConfig triggers = parseTriggers(
             configManager.loadSection(actionsDir.resolve("triggers.yml"), resources, TRIGGERS_RESOURCE, diagnostics),
-            diagnostics
+            diagnostics,
+            messages
         );
 
         Map<String, ConfigSection> rawActions = new LinkedHashMap<>();
-        List<Path> scriptFiles = collectScriptFiles(actionsDir, diagnostics);
+        List<Path> scriptFiles = collectScriptFiles(actionsDir, diagnostics, messages);
         for (Path file : scriptFiles) {
             String relName = actionsDir.relativize(file).toString().replace('\\', '/');
             ConfigSection rootSec = configManager.loadSection(file, resources, "actions/" + relName, diagnostics);
-            collectActionEntries(rootSec, rawActions, diagnostics);
+            collectActionEntries(rootSec, rawActions, diagnostics, messages);
         }
 
         Map<String, CompiledActionBlueprint> blueprints = ActionScriptCompiler.compileAll(
             rawActions,
             triggers.global(),
             schema,
-            diagnostics
+            diagnostics,
+            messages
         );
         return new LoadedCatalog(triggers, blueprints, diagnostics);
     }
@@ -84,26 +98,41 @@ public final class ActionCatalogLoader {
         ResourceProvider resources,
         MetadataSchemaRegistry schema
     ) {
+        return loadClasspathOnly(configManager, resources, schema, null);
+    }
+
+    public static LoadedCatalog loadClasspathOnly(
+        ConfigManager configManager,
+        ResourceProvider resources,
+        MetadataSchemaRegistry schema,
+        @Nullable MessageBundle messages
+    ) {
         ConfigDiagnostics diagnostics = new ConfigDiagnostics();
-        ConfigSection triggersSec = parseResourceSection(configManager, resources, TRIGGERS_RESOURCE, diagnostics);
-        ActionTriggerConfig triggers = parseTriggers(triggersSec, diagnostics);
+        ConfigSection triggersSec = parseResourceSection(configManager, resources, TRIGGERS_RESOURCE, diagnostics, messages);
+        ActionTriggerConfig triggers = parseTriggers(triggersSec, diagnostics, messages);
 
         Map<String, ConfigSection> rawActions = new LinkedHashMap<>();
         for (String res : ACTION_SCRIPT_RESOURCES) {
-            ConfigSection rootSec = parseResourceSection(configManager, resources, res, diagnostics);
-            collectActionEntries(rootSec, rawActions, diagnostics);
+            ConfigSection rootSec = parseResourceSection(configManager, resources, res, diagnostics, messages);
+            collectActionEntries(rootSec, rawActions, diagnostics, messages);
         }
 
         Map<String, CompiledActionBlueprint> blueprints = ActionScriptCompiler.compileAll(
             rawActions,
             triggers.global(),
             schema,
-            diagnostics
+            diagnostics,
+            messages
         );
         return new LoadedCatalog(triggers, blueprints, diagnostics);
     }
 
-    private static void seedDefaults(Path actionsDir, ResourceProvider resources, ConfigDiagnostics diagnostics) {
+    private static void seedDefaults(
+        Path actionsDir,
+        ResourceProvider resources,
+        ConfigDiagnostics diagnostics,
+        @Nullable MessageBundle messages
+    ) {
         try {
             Files.createDirectories(actionsDir);
             boolean noScripts = true;
@@ -126,7 +155,8 @@ public final class ActionCatalogLoader {
                 DiagnosticCategory.IO,
                 SourceSpan.ofSource("actions"),
                 "actions",
-                "初始化默认动作脚本目录失败: " + ex.getMessage()
+                diag(messages, "diagnostics.actions-init-failed", "Failed to initialize default actions directory: {error}")
+                    .replace("{error}", String.valueOf(ex.getMessage()))
             );
         }
     }
@@ -143,7 +173,11 @@ public final class ActionCatalogLoader {
         }
     }
 
-    private static List<Path> collectScriptFiles(Path actionsDir, ConfigDiagnostics diagnostics) {
+    private static List<Path> collectScriptFiles(
+        Path actionsDir,
+        ConfigDiagnostics diagnostics,
+        @Nullable MessageBundle messages
+    ) {
         List<Path> files = new ArrayList<>();
         try (Stream<Path> walk = Files.walk(actionsDir)) {
             walk.filter(Files::isRegularFile)
@@ -158,7 +192,8 @@ public final class ActionCatalogLoader {
                 DiagnosticCategory.IO,
                 SourceSpan.ofSource("actions"),
                 "actions",
-                "扫描动作脚本目录失败: " + ex.getMessage()
+                diag(messages, "diagnostics.actions-scan-failed", "Failed to scan actions directory: {error}")
+                    .replace("{error}", String.valueOf(ex.getMessage()))
             );
         }
         return files;
@@ -168,7 +203,8 @@ public final class ActionCatalogLoader {
         ConfigManager configManager,
         ResourceProvider resources,
         String resourcePath,
-        ConfigDiagnostics diagnostics
+        ConfigDiagnostics diagnostics,
+        @Nullable MessageBundle messages
     ) {
         try (InputStream in = resources.open(resourcePath)) {
             if (in == null) {
@@ -182,7 +218,9 @@ public final class ActionCatalogLoader {
                 DiagnosticCategory.IO,
                 SourceSpan.ofSource(resourcePath),
                 resourcePath,
-                "读取内置动作脚本资源失败 '" + resourcePath + "': " + ex.getMessage()
+                diag(messages, "diagnostics.actions-resource-read-failed", "Failed to read bundled action resource '{resource}': {error}")
+                    .replace("{resource}", resourcePath)
+                    .replace("{error}", String.valueOf(ex.getMessage()))
             );
             return ConfigSection.empty(resourcePath, "", diagnostics, configManager.codecs());
         }
@@ -191,7 +229,8 @@ public final class ActionCatalogLoader {
     private static void collectActionEntries(
         ConfigSection rootSec,
         Map<String, ConfigSection> rawActions,
-        ConfigDiagnostics diagnostics
+        ConfigDiagnostics diagnostics,
+        @Nullable MessageBundle messages
     ) {
         if (rootSec == null || rootSec.isEmpty() || !rootSec.isSection("actions")) {
             return;
@@ -207,14 +246,20 @@ public final class ActionCatalogLoader {
                     DiagnosticCategory.SCHEMA,
                     actionsSec.span(),
                     actionsSec.fullPath(key),
-                    "动作脚本 '" + id + "' 已由后续文件覆写（自 '" + rootSec.source() + "'）。"
+                    diag(messages, "diagnostics.actions-override", "Action script '{id}' overridden by '{source}'.")
+                        .replace("{id}", id)
+                        .replace("{source}", String.valueOf(rootSec.source()))
                 );
             }
             rawActions.put(id, actionsSec.section(key));
         }
     }
 
-    private static ActionTriggerConfig parseTriggers(ConfigSection root, ConfigDiagnostics diagnostics) {
+    private static ActionTriggerConfig parseTriggers(
+        ConfigSection root,
+        ConfigDiagnostics diagnostics,
+        @Nullable MessageBundle messages
+    ) {
         if (root == null || root.isEmpty()) {
             return ActionTriggerConfig.DEFAULT;
         }
@@ -279,12 +324,28 @@ public final class ActionCatalogLoader {
                     DiagnosticCategory.TYPE,
                     feedSec.span(),
                     feedSec.fullPath("items"),
-                    "未知的喂食触发物品 '" + matName + "'，已忽略。"
+                    diag(messages, "diagnostics.triggers-unknown-feed-item", "Unknown feed trigger material '{material}', ignored.")
+                        .replace("{material}", String.valueOf(matName))
                 );
             }
         }
         if (feedItems.isEmpty()) {
             feedItems = ActionTriggerConfig.InteractionTriggerSettings.defaultFeedItems();
+        }
+
+        ConfigSection leftClickSec = interSec.section("left-click");
+        CompiledActionPool leftClickPool = CompiledActionPool.parse(
+            ActionScriptCompiler.readStringOrList(leftClickSec, "actions")
+        );
+        if (leftClickPool.isEmpty()) {
+            leftClickPool = CompiledActionPool.single("wave_hello");
+        }
+        ConfigSection shiftLeftClickSec = interSec.section("shift-left-click");
+        CompiledActionPool shiftLeftClickPool = CompiledActionPool.parse(
+            ActionScriptCompiler.readStringOrList(shiftLeftClickSec, "actions")
+        );
+        if (shiftLeftClickPool.isEmpty()) {
+            shiftLeftClickPool = CompiledActionPool.single("celebrate");
         }
 
         ActionTriggerConfig.InteractionTriggerSettings interaction = new ActionTriggerConfig.InteractionTriggerSettings(
@@ -297,7 +358,14 @@ public final class ActionCatalogLoader {
             feedSec.getBoolean("enabled", true),
             feedSec.getLong("cooldown-ms", 1000L, 0L, 60000L),
             feedItems,
-            feedPool
+            feedPool,
+            feedSec.getBoolean("consume-item", false),
+            leftClickSec.getBoolean("enabled", false),
+            leftClickSec.getLong("cooldown-ms", 1000L, 0L, 60000L),
+            leftClickPool,
+            shiftLeftClickSec.getBoolean("enabled", false),
+            shiftLeftClickSec.getLong("cooldown-ms", 1000L, 0L, 60000L),
+            shiftLeftClickPool
         );
 
         // 4. Reaction trigger settings
@@ -307,6 +375,8 @@ public final class ActionCatalogLoader {
         ConfigSection nodSec = impSec.section("gesture-nod");
         ConfigSection shakeSec = impSec.section("gesture-shake");
 
+        int nodCooldown = nodSec.getInt("cooldown-ticks", 50, 10, 400);
+        int shakeCooldown = shakeSec.getInt("cooldown-ticks", 50, 10, 400);
         ActionTriggerConfig.ReactionTriggerSettings reactions = new ActionTriggerConfig.ReactionTriggerSettings(
             reactRoot.getBoolean("enabled", true),
             parseSustained(sustSec.section("sleep"), 4, "react_sleep"),
@@ -322,14 +392,14 @@ public final class ActionCatalogLoader {
             parseImpulse(impSec.section("consume"), 30, "react_beg"),
             parseImpulse(impSec.section("jump"), 30, "react_hop"),
             impSec.section("jump").getBoolean("ignore-while-sneaking", true),
-            parseImpulse(nodSec, 30, "react_nod"),
+            parseImpulse(nodSec, nodCooldown, "react_nod"),
             (float) nodSec.getDouble("min-delta-deg", 10.0, 3.0, 90.0),
             nodSec.getInt("window-ticks", 18, 4, 100),
-            nodSec.getInt("cooldown-ticks", 50, 10, 400),
-            parseImpulse(shakeSec, 30, "react_shake"),
+            nodCooldown,
+            parseImpulse(shakeSec, shakeCooldown, "react_shake"),
             (float) shakeSec.getDouble("min-delta-deg", 18.0, 5.0, 120.0),
             shakeSec.getInt("window-ticks", 18, 4, 100),
-            shakeSec.getInt("cooldown-ticks", 50, 10, 400)
+            shakeCooldown
         );
 
         // 5. Polymorphic species routes (each entity can route to a single action or weighted pool)
@@ -349,7 +419,9 @@ public final class ActionCatalogLoader {
                             DiagnosticCategory.SCHEMA,
                             semSec.span(),
                             semSec.fullPath(entKey),
-                            "物种路由 '" + semanticKey + "' 中的实体 '" + entKey + "' 未知，已跳过。"
+                            diag(messages, "diagnostics.triggers-unknown-route-entity", "Unknown entity '{entity}' in species route '{route}', skipped.")
+                                .replace("{route}", semanticKey)
+                                .replace("{entity}", entKey)
                         );
                         continue;
                     }
@@ -379,6 +451,8 @@ public final class ActionCatalogLoader {
     ) {
         boolean enabled = sec.getBoolean("enabled", true);
         int holdTicks = sec.getInt("hold-ticks", defaultHoldTicks, 1, 200);
+        int cooldownTicks = sec.getInt("cooldown-ticks", 0, 0, 2400);
+        Integer priority = sec.has("priority") ? sec.getInt("priority", 15, 0, 1000) : null;
         CompiledActionPool pool = CompiledActionPool.parse(ActionScriptCompiler.readStringOrList(sec, "actions"));
         if (pool.isEmpty()) {
             pool = CompiledActionPool.parse(ActionScriptCompiler.readStringOrList(sec, "action"));
@@ -386,7 +460,7 @@ public final class ActionCatalogLoader {
         if (pool.isEmpty()) {
             pool = CompiledActionPool.single(defaultAction);
         }
-        return new ActionTriggerConfig.SustainedRule(enabled, holdTicks, pool);
+        return new ActionTriggerConfig.SustainedRule(enabled, holdTicks, pool, cooldownTicks, priority);
     }
 
     private static ActionTriggerConfig.ImpulseRule parseImpulse(
@@ -396,6 +470,7 @@ public final class ActionCatalogLoader {
     ) {
         boolean enabled = sec.getBoolean("enabled", true);
         int cooldown = sec.getInt("cooldown-ticks", defaultCooldownTicks, 1, 400);
+        Integer priority = sec.has("priority") ? sec.getInt("priority", 15, 0, 1000) : null;
         CompiledActionPool pool = CompiledActionPool.parse(ActionScriptCompiler.readStringOrList(sec, "actions"));
         if (pool.isEmpty()) {
             pool = CompiledActionPool.parse(ActionScriptCompiler.readStringOrList(sec, "action"));
@@ -403,6 +478,16 @@ public final class ActionCatalogLoader {
         if (pool.isEmpty()) {
             pool = CompiledActionPool.single(defaultAction);
         }
-        return new ActionTriggerConfig.ImpulseRule(enabled, cooldown, pool);
+        return new ActionTriggerConfig.ImpulseRule(enabled, cooldown, pool, priority);
+    }
+
+    private static String diag(@Nullable MessageBundle messages, String key, String fallback) {
+        if (messages != null && messages.hasKey(null, key)) {
+            String raw = messages.raw(key);
+            if (!raw.isEmpty()) {
+                return raw;
+            }
+        }
+        return fallback;
     }
 }

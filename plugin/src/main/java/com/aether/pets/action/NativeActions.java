@@ -44,17 +44,19 @@ public final class NativeActions {
         int recoverTicks,
         double lungeDistance,
         double lungeAhead,
-        Sound strikeSound,
-        Particle<?> strikeParticle
+        @org.jetbrains.annotations.Nullable Sound strikeSound,
+        float soundVolume,
+        @org.jetbrains.annotations.Nullable Particle<?> strikeParticle,
+        int particleCount
     ) {
         int w = Math.max(1, windupTicks);
         int s = Math.max(2, strikeTicks);
         int r = Math.max(1, recoverTicks);
         double dist = Math.max(0.2, lungeDistance);
         double ahead = Math.max(1.0, lungeAhead);
-        Sound effectiveSound = strikeSound != null ? strikeSound : Sounds.ENTITY_PLAYER_ATTACK_SWEEP;
-        Particle<?> effectiveParticle = strikeParticle != null ? strikeParticle : new Particle<>(ParticleTypes.SWEEP_ATTACK);
-        return () -> new DashStrikeCombatAction(w, s, r, dist, ahead, effectiveSound, effectiveParticle);
+        float vol = Math.max(0.0f, soundVolume);
+        int count = Math.max(0, particleCount);
+        return () -> new DashStrikeCombatAction(w, s, r, dist, ahead, strikeSound, vol, strikeParticle, count);
     }
 
     private static final class IdleCuriousLookAction implements PetAction {
@@ -117,8 +119,10 @@ public final class NativeActions {
 
         private final double lungeDistance;
         private final double targetAhead;
-        private final Sound strikeSound;
-        private final Particle<?> strikeParticle;
+        private final @org.jetbrains.annotations.Nullable Sound strikeSound;
+        private final float soundVolume;
+        private final @org.jetbrains.annotations.Nullable Particle<?> strikeParticle;
+        private final int particleCount;
 
         private DashStrikeCombatAction(
             int windupTicks,
@@ -126,14 +130,18 @@ public final class NativeActions {
             int recoverTicks,
             double lungeDistance,
             double targetAhead,
-            Sound strikeSound,
-            Particle<?> strikeParticle
+            @org.jetbrains.annotations.Nullable Sound strikeSound,
+            float soundVolume,
+            @org.jetbrains.annotations.Nullable Particle<?> strikeParticle,
+            int particleCount
         ) {
             super("dash_strike", windupTicks, strikeTicks, recoverTicks);
             this.lungeDistance = lungeDistance;
             this.targetAhead = targetAhead;
             this.strikeSound = strikeSound;
+            this.soundVolume = soundVolume;
             this.strikeParticle = strikeParticle;
+            this.particleCount = particleCount;
         }
 
         @Override
@@ -182,8 +190,12 @@ public final class NativeActions {
         protected void onStrike(ActionContext ctx, int phaseTick, int totalPhaseTicks) {
             if (phaseTick == 2) {
                 ctx.playEntityAnimation(ActionContext.EntityAnimation.SWING_MAIN_ARM);
-                ctx.playPacketSound(strikeSound, 0.8f, 1.3f);
-                ctx.spawnParticle(strikeParticle, 0.0, 0.25, 0.65, 1, 0.0f);
+                if (strikeSound != null && soundVolume > 0.0f) {
+                    ctx.playPacketSound(strikeSound, soundVolume, 1.3f);
+                }
+                if (strikeParticle != null && particleCount > 0) {
+                    ctx.spawnParticle(strikeParticle, 0.0, 0.25, 0.65, particleCount, 0.0f);
+                }
             }
             double residual = Math.max(0.0, 1.0 - phaseTick / 3.0);
             double lunge = FastTrig.sin((phaseTick / (double) totalPhaseTicks) * Math.PI) * lungeDistance;

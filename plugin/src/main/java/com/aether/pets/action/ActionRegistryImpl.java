@@ -233,6 +233,44 @@ public final class ActionRegistryImpl implements ActionRegistry {
     }
 
     /**
+     * Resolves the highest priority among actions referenced by {@code id} for {@code entityType}.
+     */
+    public int resolveMaxPriorityForEntity(@Nullable String id, @Nullable EntityType entityType) {
+        if (id == null || id.isBlank()) {
+            return ActionCategory.EMOTE.defaultPriority();
+        }
+        String key = id.toLowerCase(Locale.ROOT);
+        CompiledSnapshot snap = this.snapshot;
+        if (entityType != null) {
+            Map<String, CompiledActionPool> routes = snap.externalAndYamlRoutes().get(entityType);
+            if (routes != null) {
+                CompiledActionPool pool = routes.get(key);
+                if (pool != null && !pool.isEmpty()) {
+                    int max = Integer.MIN_VALUE;
+                    for (String targetId : pool.actionIds()) {
+                        max = Math.max(max, entryPriority(snap.entries().get(targetId)));
+                    }
+                    if (max != Integer.MIN_VALUE) {
+                        return max;
+                    }
+                }
+            }
+        }
+        RegisteredEntry entry = snap.entries().get(key);
+        return entry != null ? entryPriority(entry) : ActionCategory.EMOTE.defaultPriority();
+    }
+
+    private static int entryPriority(@Nullable RegisteredEntry entry) {
+        if (entry == null) {
+            return Integer.MIN_VALUE;
+        }
+        if (entry.blueprint() != null) {
+            return entry.blueprint().priority();
+        }
+        return entry.meta().category().defaultPriority();
+    }
+
+    /**
      * Resolves a single zero-lookup factory for binding action pools at load/spawn/reload time.
      */
     public @Nullable Supplier<PetAction> resolveFactoryForEntity(@Nullable String id, @Nullable EntityType entityType) {

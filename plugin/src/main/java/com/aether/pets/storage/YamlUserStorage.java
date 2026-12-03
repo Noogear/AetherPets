@@ -38,19 +38,29 @@ public final class YamlUserStorage implements UserStorage {
 
     @Override
     public CompletableFuture<UserPetData> load(UUID uuid, String defaultPetId) {
+        return load(uuid, defaultPetId, true, false);
+    }
+
+    @Override
+    public CompletableFuture<UserPetData> load(
+        UUID uuid,
+        String defaultPetId,
+        boolean defaultEnabled,
+        boolean defaultNicknameVisible
+    ) {
         return CompletableFuture.supplyAsync(() -> {
             File file = new File(userDataDir, uuid + ".yml");
             if (!file.exists()) {
-                return new UserPetData(uuid, "", defaultPetId, true, null, false, false);
+                return new UserPetData(uuid, "", defaultPetId, defaultEnabled, null, defaultNicknameVisible, false);
             }
             YamlConfiguration yaml = YamlConfiguration.loadConfiguration(file);
             UserPetData data = new UserPetData(
                 uuid,
                 yaml.getString("username", ""),
                 yaml.getString("selected-pet", defaultPetId),
-                yaml.getBoolean("enabled", true),
+                yaml.getBoolean("enabled", defaultEnabled),
                 yaml.getString("nickname"),
-                yaml.getBoolean("nickname-visible", false),
+                yaml.getBoolean("nickname-visible", defaultNicknameVisible),
                 yaml.getBoolean("random-on-respawn", false)
             );
             ConfigurationSection eqSec = yaml.getConfigurationSection("custom-equipment");

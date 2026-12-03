@@ -21,6 +21,10 @@ dependencies:
       load: BEFORE
       required: false
       join-classpath: true
+    PlaceholderAPI:
+      load: BEFORE
+      required: false
+      join-classpath: true
 
 permissions:
   aetherpets.use:
@@ -28,6 +32,18 @@ permissions:
     default: true
   aetherpets.rename:
     description: 允许自定义宠物昵称
+    default: true
+  aetherpets.rename.color:
+    description: 允许在宠物昵称中使用 MiniMessage 颜色与渐变标签
+    default: op
+  aetherpets.nametag:
+    description: 允许切换宠物头顶名牌显示状态
+    default: true
+  aetherpets.action:
+    description: 允许通过命令触发宠物动作
+    default: true
+  aetherpets.equip:
+    description: 允许右键或命令管理宠物自定义穿戴装备
     default: true
   aetherpets.random:
     description: 允许开启复活随机切换宠物

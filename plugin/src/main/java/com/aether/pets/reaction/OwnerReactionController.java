@@ -41,6 +41,8 @@ public final class OwnerReactionController {
 
     private boolean wasAirborne;
     private int impulseCooldown;
+    private final int[] sustainedCooldowns = new int[6];
+    private int activeSustainedCooldowns;
     private int pendingSustainedSlot = SLOT_NONE;
     private int sustainedHoldTicks;
     private int activeSustainedSlot = SLOT_NONE;
@@ -91,6 +93,13 @@ public final class OwnerReactionController {
         if (impulseCooldown > 0) {
             impulseCooldown--;
         }
+        if (activeSustainedCooldowns > 0) {
+            for (int i = 0; i < sustainedCooldowns.length; i++) {
+                if (sustainedCooldowns[i] > 0 && --sustainedCooldowns[i] == 0) {
+                    activeSustainedCooldowns--;
+                }
+            }
+        }
 
         int flags = state.stateFlags;
         boolean airborne = (flags & OwnerStateBuffer.FLAG_AIRBORNE) != 0;
@@ -109,7 +118,8 @@ public final class OwnerReactionController {
             && impMask == 0
             && activeSustainedSlot == SLOT_NONE
             && pendingSustainedSlot == SLOT_NONE
-            && impulseCooldown == 0) {
+            && impulseCooldown == 0
+            && activeSustainedCooldowns == 0) {
             return;
         }
 
@@ -137,8 +147,7 @@ public final class OwnerReactionController {
             : OwnerGestureDetector.Gesture.NONE;
 
         if ((effectivePulses != 0 || gesture != OwnerGestureDetector.Gesture.NONE)
-            && impulseCooldown == 0
-            && !isBusyAboveReaction()) {
+            && impulseCooldown == 0) {
             if (tryDispatchImpulse(effectivePulses, gesture, flags, impMask, r)) {
                 activeSustainedSlot = SLOT_NONE;
                 activeSustainedActionId = null;
@@ -164,7 +173,7 @@ public final class OwnerReactionController {
         }
 
         if (desiredSlot == activeSustainedSlot) {
-            if (!actionMachine.hasActiveAction(ActionCategory.REACTION)) {
+            if (!actionMachine.hasActiveAction(ActionCategory.REACTION) && sustainedCooldowns[desiredSlot] == 0) {
                 playSustainedSlot(desiredSlot, r);
             }
             return;
@@ -177,9 +186,12 @@ public final class OwnerReactionController {
             sustainedHoldTicks = 1;
         }
 
-        if (sustainedHoldTicks >= holdTicksForSlot(desiredSlot, r)
+        SustainedRule desiredRule = sustainedRuleForSlot(desiredSlot, r);
+        if (desiredRule != null
+            && sustainedHoldTicks >= Math.max(1, desiredRule.holdTicks())
             && impulseCooldown == 0
-            && !isBusyAboveReaction()) {
+            && sustainedCooldowns[desiredSlot] == 0
+            && !isBusyAbovePriority(poolMaxPriority(desiredRule.priority(), boundPoolForSlot(desiredSlot)))) {
             if (playSustainedSlot(desiredSlot, r)) {
                 activeSustainedSlot = desiredSlot;
             }
@@ -236,11 +248,21 @@ public final class OwnerReactionController {
     }
 
     private boolean playImpulseRule(ImpulseRule rule, CompiledActionPool.BoundPool boundPool) {
+        if (isBusyAbovePriority(poolMaxPriority(rule.priority(), boundPool))) {
+            return false;
+        }
         PetAction action = fastRegistry != null
             ? boundPool.createRandom()
             : actionRegistry.createForEntity(rule.pool().pickId(), entityType).orElse(null);
-        if (action != null && actionMachine.play(action)) {
-            impulseCooldown = rule.cooldownTicks();
+        if (action == null) {
+            return false;
+        }
+        PetAction effective = applyPriorityOverride(action, rule.priority());
+        if (isBusyAbovePriority(effective.priority())) {
+            return false;
+        }
+        if (actionMachine.play(effective)) {
+            impulseCooldown = Math.max(1, rule.cooldownTicks());
             return true;
         }
         return false;
@@ -268,20 +290,20 @@ public final class OwnerReactionController {
         return SLOT_NONE;
     }
 
-    private int holdTicksForSlot(int slot, ReactionTriggerSettings r) {
+    private @Nullable SustainedRule sustainedRuleForSlot(int slot, ReactionTriggerSettings r) {
         return switch (slot) {
-            case SLOT_SLEEP -> r.sleep().holdTicks();
-            case SLOT_GLIDE -> r.glide().holdTicks();
-            case SLOT_SWIM -> r.swim().holdTicks();
-            case SLOT_SPRINT -> r.sprint().holdTicks();
-            case SLOT_SNEAK -> r.sneak().holdTicks();
-            case SLOT_RIDE -> r.ride().holdTicks();
-            default -> 12;
+            case SLOT_SLEEP -> r.sleep();
+            case SLOT_GLIDE -> r.glide();
+            case SLOT_SWIM -> r.swim();
+            case SLOT_SPRINT -> r.sprint();
+            case SLOT_SNEAK -> r.sneak();
+            case SLOT_RIDE -> r.ride();
+            default -> null;
         };
     }
 
-    private boolean playSustainedSlot(int slot, ReactionTriggerSettings r) {
-        CompiledActionPool.BoundPool pool = switch (slot) {
+    private CompiledActionPool.BoundPool boundPoolForSlot(int slot) {
+        return switch (slot) {
             case SLOT_SLEEP -> boundSleep;
             case SLOT_GLIDE -> boundGlide;
             case SLOT_SWIM -> boundSwim;
@@ -290,35 +312,74 @@ public final class OwnerReactionController {
             case SLOT_RIDE -> boundRide;
             default -> CompiledActionPool.BoundPool.EMPTY;
         };
-        PetAction action;
-        if (fastRegistry != null) {
-            action = pool.createRandom();
-        } else {
-            SustainedRule rule = switch (slot) {
-                case SLOT_SLEEP -> r.sleep();
-                case SLOT_GLIDE -> r.glide();
-                case SLOT_SWIM -> r.swim();
-                case SLOT_SPRINT -> r.sprint();
-                case SLOT_SNEAK -> r.sneak();
-                case SLOT_RIDE -> r.ride();
-                default -> null;
-            };
-            action = rule == null ? null : actionRegistry.createForEntity(rule.pool().pickId(), entityType).orElse(null);
+    }
+
+    private boolean playSustainedSlot(int slot, ReactionTriggerSettings r) {
+        SustainedRule rule = sustainedRuleForSlot(slot, r);
+        if (rule == null) {
+            return false;
         }
-        if (action != null && actionMachine.play(action)) {
-            activeSustainedActionId = action.id();
+        CompiledActionPool.BoundPool pool = boundPoolForSlot(slot);
+        if (isBusyAbovePriority(poolMaxPriority(rule.priority(), pool))) {
+            return false;
+        }
+        PetAction action = fastRegistry != null
+            ? pool.createRandom()
+            : actionRegistry.createForEntity(rule.pool().pickId(), entityType).orElse(null);
+        if (action == null) {
+            return false;
+        }
+        PetAction effective = applyPriorityOverride(action, rule.priority());
+        if (isBusyAbovePriority(effective.priority())) {
+            return false;
+        }
+        if (actionMachine.play(effective)) {
+            activeSustainedActionId = effective.id();
+            if (rule.cooldownTicks() > 0) {
+                if (sustainedCooldowns[slot] == 0) {
+                    activeSustainedCooldowns++;
+                }
+                sustainedCooldowns[slot] = rule.cooldownTicks();
+            }
             return true;
         }
         return false;
     }
 
-    private boolean isBusyAboveReaction() {
+    private int poolMaxPriority(@Nullable Integer priorityOverride, CompiledActionPool.BoundPool pool) {
+        if (priorityOverride != null) {
+            return priorityOverride;
+        }
+        if (fastRegistry != null && !pool.isEmpty()) {
+            return pool.maxPriority();
+        }
+        return Integer.MAX_VALUE;
+    }
+
+    private static PetAction applyPriorityOverride(PetAction delegate, @Nullable Integer priorityOverride) {
+        if (priorityOverride == null || delegate.priority() == priorityOverride) {
+            return delegate;
+        }
+        final int overridden = priorityOverride;
+        return new PetAction() {
+            @Override public String id() { return delegate.id(); }
+            @Override public ActionCategory category() { return delegate.category(); }
+            @Override public int priority() { return overridden; }
+            @Override public boolean isBlockingMovement() { return delegate.isBlockingMovement(); }
+            @Override public boolean suppressesBobbing() { return delegate.suppressesBobbing(); }
+            @Override public void onStart(com.aether.pets.api.action.ActionContext ctx) { delegate.onStart(ctx); }
+            @Override public com.aether.pets.api.action.ActionResult tick(com.aether.pets.api.action.ActionContext ctx, int t) { return delegate.tick(ctx, t); }
+            @Override public void onStop(com.aether.pets.api.action.ActionContext ctx, com.aether.pets.api.action.StopReason reason) { delegate.onStop(ctx, reason); }
+        };
+    }
+
+    private boolean isBusyAbovePriority(int targetPriority) {
         if (fastMachine != null) {
             PetAction current = fastMachine.currentActionDirect();
-            return current != null && current.category().defaultPriority() > ActionCategory.REACTION.defaultPriority();
+            return current != null && current.priority() > targetPriority;
         }
         Optional<PetAction> current = actionMachine.getCurrentAction();
-        return current.isPresent() && current.get().category().defaultPriority() > ActionCategory.REACTION.defaultPriority();
+        return current.isPresent() && current.get().priority() > targetPriority;
     }
 
     private void stopSustainedIfActive() {

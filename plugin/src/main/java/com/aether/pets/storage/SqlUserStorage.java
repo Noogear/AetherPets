@@ -1,8 +1,5 @@
 package com.aether.pets.storage;
 
-import com.aether.config.common.DatabaseConfigSection;
-
-import com.aether.config.core.AetherDataLayout;
 import com.aether.database.AetherDatabase;
 import com.aether.database.DatabaseConfig;
 import com.aether.database.SchemaMigration;
@@ -35,26 +32,10 @@ public final class SqlUserStorage implements UserStorage {
 
     public SqlUserStorage(
         File dataFolder,
-        DatabaseConfigSection settings,
+        DatabaseConfig settings,
         Executor ioExecutor
     ) {
-        String sqliteFile = (settings.file() != null && !settings.file().isBlank())
-            ? settings.file()
-            : AetherDataLayout.DEFAULT_SQLITE_FILE;
-        DatabaseConfig libConfig = DatabaseConfig.from(
-            settings.normalizedType(),
-            sqliteFile,
-            settings.host(),
-            settings.port(),
-            settings.database(),
-            settings.username(),
-            settings.password(),
-            settings.tablePrefix(),
-            settings.useSsl(),
-            settings.allowPublicKeyRetrieval(),
-            Math.max(2, settings.maxPoolSize()),
-            "aetherpets_"
-        );
+        DatabaseConfig libConfig = settings.withDefaultPrefix("aetherpets_");
         this.database = new AetherDatabase(dataFolder.toPath(), libConfig, "AetherPetsPool");
         this.tableName = database.table("users");
         this.ioExecutor = Objects.requireNonNull(ioExecutor, "ioExecutor");
@@ -103,9 +84,19 @@ public final class SqlUserStorage implements UserStorage {
 
     @Override
     public CompletableFuture<UserPetData> load(UUID uuid, String defaultPetId) {
+        return load(uuid, defaultPetId, true, false);
+    }
+
+    @Override
+    public CompletableFuture<UserPetData> load(
+        UUID uuid,
+        String defaultPetId,
+        boolean defaultEnabled,
+        boolean defaultNicknameVisible
+    ) {
         String sql = "SELECT username, selected_pet, enabled, nickname, nickname_visible, random_on_respawn, custom_equipment FROM "
             + tableName + " WHERE uuid = ?";
-        return database.queryAsync(ioExecutor, conn -> executeLoad(conn, sql, uuid, defaultPetId));
+        return database.queryAsync(ioExecutor, conn -> executeLoad(conn, sql, uuid, defaultPetId, defaultEnabled, defaultNicknameVisible));
     }
 
     @Override
@@ -131,12 +122,19 @@ public final class SqlUserStorage implements UserStorage {
         );
     }
 
-    private UserPetData executeLoad(Connection conn, String sql, UUID uuid, String defaultPetId) throws SQLException {
+    private UserPetData executeLoad(
+        Connection conn,
+        String sql,
+        UUID uuid,
+        String defaultPetId,
+        boolean defaultEnabled,
+        boolean defaultNicknameVisible
+    ) throws SQLException {
         try (PreparedStatement ps = conn.prepareStatement(sql)) {
             ps.setString(1, uuid.toString());
             try (ResultSet rs = ps.executeQuery()) {
                 if (!rs.next()) {
-                    return new UserPetData(uuid, "", defaultPetId, true, null, false, false);
+                    return new UserPetData(uuid, "", defaultPetId, defaultEnabled, null, defaultNicknameVisible, false);
                 }
                 UserPetData data = new UserPetData(
                     uuid,

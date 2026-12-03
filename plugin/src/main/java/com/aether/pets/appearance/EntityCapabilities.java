@@ -294,6 +294,58 @@ public final class EntityCapabilities {
         return Optional.empty();
     }
 
+    /**
+     * Resolves target equipment slot taking custom item metadata (custom model data, item model,
+     * equippable component) into account so custom hats can equip on humanoid head slots.
+     */
+    public static Optional<EquipmentSlot> resolveTargetSlot(
+        @Nullable EntityType entityType,
+        @Nullable org.bukkit.inventory.ItemStack item,
+        boolean allowCustomHats
+    ) {
+        if (entityType == null || item == null || isAir(item.getType())) {
+            return Optional.empty();
+        }
+        int f = flags(entityType);
+        if ((f & FLAG_ITEM_DISPLAY_SWAP) != 0) {
+            return Optional.of(EquipmentSlot.MAIN_HAND);
+        }
+        String matName = item.getType().name();
+        if ((f & FLAG_FULL_HUMANOID) != 0) {
+            if (isHelmetLike(matName)) return Optional.of(EquipmentSlot.HELMET);
+            if (isChestplateLike(matName)) return Optional.of(EquipmentSlot.CHEST_PLATE);
+            if (isLeggingsLike(matName)) return Optional.of(EquipmentSlot.LEGGINGS);
+            if (isBootsLike(matName)) return Optional.of(EquipmentSlot.BOOTS);
+            if (allowCustomHats && isCustomHatCandidate(item)) {
+                return Optional.of(EquipmentSlot.HELMET);
+            }
+            return Optional.of(EquipmentSlot.MAIN_HAND);
+        }
+        return resolveTargetSlot(entityType, item.getType());
+    }
+
+    private static boolean isCustomHatCandidate(org.bukkit.inventory.ItemStack item) {
+        if (!item.hasItemMeta()) {
+            return false;
+        }
+        org.bukkit.inventory.meta.ItemMeta meta = item.getItemMeta();
+        if (meta == null) {
+            return false;
+        }
+        try {
+            if (meta.hasCustomModelData() || meta.hasItemModel()) {
+                return true;
+            }
+            if (meta.hasEquippable()) {
+                var eq = meta.getEquippable();
+                return eq != null && eq.getSlot() == org.bukkit.inventory.EquipmentSlot.HEAD;
+            }
+        } catch (Throwable ignored) {
+            return meta.hasCustomModelData();
+        }
+        return false;
+    }
+
     private static boolean isHelmetLike(String name) {
         return name.endsWith("_HELMET")
             || name.equals("TURTLE_HELMET")

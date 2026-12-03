@@ -23,15 +23,15 @@ import java.util.Queue;
  */
 public final class FloatingNavigatorImpl implements PetNavigator {
 
-    private static final double MIN_PERSONAL_RADIUS_SQ = 0.85 * 0.85;
     private static final double OWNER_MOVE_YAW_THRESHOLD_SQ = 0.06 * 0.06;
 
-    private final OwnerTargetProvider defaultProvider = new OwnerTargetProvider();
+    private final OwnerTargetProvider defaultProvider;
     private final FormationOffset formation;
     private final SpringLocomotion locomotion;
     private final MainConfig.FollowMode followMode;
     private final double comfortRadiusSq;
     private final double stopRadius;
+    private final double personalRadiusSq;
     private final double teleportDistanceSq;
     private final double avoidanceStrength;
 
@@ -98,11 +98,37 @@ public final class FloatingNavigatorImpl implements PetNavigator {
         double teleportDistance,
         double avoidanceStrength
     ) {
+        this(
+            initialPos, formation, followMode, comfortRadius, stopRadius,
+            stiffness, damping, maxSpeed, bobbingAmplitude, bobbingFrequency,
+            teleportDistance, avoidanceStrength, 0.85, 20
+        );
+    }
+
+    public FloatingNavigatorImpl(
+        Vec3 initialPos,
+        FormationOffset formation,
+        MainConfig.FollowMode followMode,
+        double comfortRadius,
+        double stopRadius,
+        double stiffness,
+        double damping,
+        double maxSpeed,
+        double bobbingAmplitude,
+        double bobbingFrequency,
+        double teleportDistance,
+        double avoidanceStrength,
+        double personalRadius,
+        int idleDelayTicks
+    ) {
+        this.defaultProvider = new OwnerTargetProvider(idleDelayTicks);
         this.formation = formation;
         this.followMode = followMode != null ? followMode : MainConfig.FollowMode.COMFORT_HOVER;
         double effectiveComfort = Math.max(1.0, comfortRadius);
         this.comfortRadiusSq = effectiveComfort * effectiveComfort;
         this.stopRadius = Math.max(0.8, Math.min(stopRadius, effectiveComfort));
+        double effectivePersonal = Math.max(0.2, personalRadius);
+        this.personalRadiusSq = effectivePersonal * effectivePersonal;
         this.locomotion = new SpringLocomotion(
             initialPos, stiffness, damping, maxSpeed, bobbingAmplitude, bobbingFrequency
         );
@@ -210,7 +236,7 @@ public final class FloatingNavigatorImpl implements PetNavigator {
                     double inv = stopRadius / Math.sqrt(horizDistSq);
                     desiredX = targetX + hx * inv;
                     desiredZ = targetZ + hz * inv;
-                } else if (horizDistSq < MIN_PERSONAL_RADIUS_SQ) {
+                } else if (horizDistSq < personalRadiusSq) {
                     hasComfortAnchor = false;
                     if (horizDistSq > 1.0e-4) {
                         double inv = stopRadius / Math.sqrt(horizDistSq);

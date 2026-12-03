@@ -12,8 +12,12 @@ dependencies {
     implementation(libs.aether.config.yaml)
     implementation(libs.aether.config.paper)
     implementation(libs.aether.common)
+    implementation(libs.aether.loop)
     implementation(libs.aether.runtime)
     implementation(libs.aether.database)
+    implementation("com.zaxxer:HikariCP") {
+        exclude(group = "org.slf4j", module = "slf4j-api")
+    }
     implementation(libs.aether.packet)
     implementation(libs.aether.hook)
     implementation(libs.aether.item)
@@ -23,9 +27,11 @@ dependencies {
 
     compileOnly(libs.paper.api)
     compileOnly(libs.packetevents.spigot)
+    compileOnly("me.clip:placeholderapi:2.11.6")
 
     testImplementation(libs.paper.api)
     testImplementation(libs.packetevents.spigot)
+    testImplementation("me.clip:placeholderapi:2.11.6")
     testImplementation("io.netty:netty-buffer:4.1.115.Final")
     testImplementation(libs.sqlite.jdbc)
 }
@@ -44,7 +50,7 @@ extra["aetherRelocatePrefix"] = "com.aether.pets"
 extra["aetherMainClass"] = "com.aether.pets.AetherPetsPlugin"
 extra["aetherLoaderClass"] = "com.aether.pets.loader.AetherPetsLoader"
 extra["aetherLoaderExclude"] = "com/aether/pets/loader/**"
-extra["aetherRelocatePackages"] = listOf("config", "common", "runtime", "database", "packet", "hook", "item", "gui", "command", "math")
+extra["aetherRelocatePackages"] = listOf("config", "common", "loop", "runtime", "database", "packet", "hook", "item", "gui", "command", "math")
 extra["aetherIncludeSparrow"] = true
 extra["aetherIncludeAsm"] = true
 extra["aetherSlimProjects"] = listOf(":api")

@@ -355,13 +355,17 @@ public final class VirtualEntityGroup {
     }
 
     public void sendParticle(Particle<?> particle, double x, double y, double z, int count, float spread) {
+        sendParticle(particle, x, y, z, count, spread, 0.02f);
+    }
+
+    public void sendParticle(Particle<?> particle, double x, double y, double z, int count, float spread, float speed) {
         if (!viewerUsers.isEmpty()) {
             dispatcher.broadcastSharedPacket(viewerUsers.values(), new WrapperPlayServerParticle(
                 particle,
                 false,
                 new Vector3d(x, y, z),
                 new Vector3f(spread, spread, spread),
-                0.02f,
+                speed,
                 count
             ));
         }
@@ -372,10 +376,14 @@ public final class VirtualEntityGroup {
     }
 
     public void sendSound(Sound sound, double x, double y, double z, float volume, float pitch) {
+        sendSound(sound, SoundCategory.NEUTRAL, x, y, z, volume, pitch);
+    }
+
+    public void sendSound(Sound sound, SoundCategory category, double x, double y, double z, float volume, float pitch) {
         if (!viewerUsers.isEmpty() && sound != null) {
             dispatcher.broadcastSharedPacket(viewerUsers.values(), new WrapperPlayServerSoundEffect(
                 sound,
-                SoundCategory.NEUTRAL,
+                category != null ? category : SoundCategory.NEUTRAL,
                 new Vector3d(x, y, z),
                 volume,
                 pitch

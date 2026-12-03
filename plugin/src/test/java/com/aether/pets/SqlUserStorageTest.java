@@ -1,10 +1,10 @@
 package com.aether.pets;
 
-import com.aether.config.common.DatabaseConfigSection;
+import com.aether.database.DatabaseConfig;
 
 import com.aether.pets.api.pet.UserPetData;
 import com.aether.pets.config.MainConfig;
-import com.aether.runtime.executor.BackgroundIoExecutor;
+import com.aether.loop.BackgroundIoExecutor;
 import com.aether.pets.storage.SqlUserStorage;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -19,7 +19,7 @@ class SqlUserStorageTest {
 
     @Test
     void sqliteWalRoundTripSavesAndLoadsUserData(@TempDir Path tempDir) {
-        DatabaseConfigSection settings = DatabaseConfigSection.defaults("aetherpets", "SQLITE", "data/pets-test.db", 4);
+        DatabaseConfig settings = DatabaseConfig.defaults("aetherpets", "SQLITE", "data/pets-test.db", 4);
         BackgroundIoExecutor io = new BackgroundIoExecutor("AetherPets-IO");
         SqlUserStorage storage = new SqlUserStorage(tempDir.toFile(), settings, io);
         try {

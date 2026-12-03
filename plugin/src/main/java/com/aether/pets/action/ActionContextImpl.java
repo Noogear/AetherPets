@@ -176,25 +176,35 @@ public final class ActionContextImpl implements ActionContext {
         double sin = FastTrig.sin(yawRad);
 
         try {
+            var globalCfg = fastPet != null ? fastPet.globalSettings() : com.aether.pets.action.script.ActionTriggerConfig.GlobalSettings.DEFAULT;
+            float particleSpeed = fastPet != null ? (float) fastPet.visualSettings().particleSpeed() : 0.02f;
             for (int i = 0; i < count; i++) {
                 switch (effectKinds[i]) {
                     case EFFECT_PARTICLE -> {
+                        if (!globalCfg.particleEnabled() || globalCfg.particleCountScale() <= 0.0f) {
+                            continue;
+                        }
                         double lx = effectOx[i];
                         double ly = effectOy[i];
                         double lz = effectOz[i];
                         double wx = renderX + (-lx * cos - lz * sin);
                         double wy = renderY + ly;
                         double wz = renderZ + (-lx * sin + lz * cos);
-                        entityGroup.sendParticle((Particle<?>) effectPayloads[i], wx, wy, wz, effectInts[i], effectFloatA[i]);
+                        entityGroup.sendParticle((Particle<?>) effectPayloads[i], wx, wy, wz, effectInts[i], effectFloatA[i], particleSpeed);
                     }
-                    case EFFECT_SOUND -> entityGroup.sendSound(
-                        (com.github.retrooper.packetevents.protocol.sound.Sound) effectPayloads[i],
-                        renderX,
-                        renderY,
-                        renderZ,
-                        effectFloatA[i],
-                        effectFloatB[i]
-                    );
+                    case EFFECT_SOUND -> {
+                        if (!globalCfg.soundEnabled() || globalCfg.soundVolumeScale() <= 0.0f) {
+                            continue;
+                        }
+                        entityGroup.sendSound(
+                            (com.github.retrooper.packetevents.protocol.sound.Sound) effectPayloads[i],
+                            renderX,
+                            renderY,
+                            renderZ,
+                            effectFloatA[i],
+                            effectFloatB[i]
+                        );
+                    }
                     case EFFECT_ANIMATION -> entityGroup.sendAnimation(
                         (WrapperPlayServerEntityAnimation.EntityAnimationType) effectPayloads[i]
                     );

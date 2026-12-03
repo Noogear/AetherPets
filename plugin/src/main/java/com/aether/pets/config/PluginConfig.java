@@ -1,6 +1,6 @@
 package com.aether.pets.config;
 
-import com.aether.config.common.DatabaseConfigSection;
+import com.aether.database.DatabaseConfig;
 
 import com.aether.config.bind.SyncMode;
 import com.aether.config.bind.UnknownKeyPolicy;
@@ -13,6 +13,7 @@ import com.aether.config.diagnostic.ConfigDiagnostics;
 import com.aether.config.diagnostic.DiagnosticCategory;
 import com.aether.config.interpolate.InterpolationMode;
 import com.aether.config.node.SourceSpan;
+import com.aether.config.paper.MessageBundle;
 import com.aether.config.paper.PaperDiagnostics;
 import com.aether.config.yaml.YamlFormat;
 import com.aether.pets.action.script.ActionCatalogLoader;
@@ -55,6 +56,7 @@ public final class PluginConfig {
     private final DirectoryConfig<PetDefinition> petsDirectory;
     private final Consumer<ConfigDiagnostics> diagnosticConsumer;
     private final Consumer<String> infoSink;
+    private final @Nullable MessageBundle messages;
     private final AtomicLong catalogRevision = new AtomicLong(1L);
 
     private volatile ConfigDiagnostics lastDiagnostics;
@@ -71,6 +73,24 @@ public final class PluginConfig {
             plugin.getDataFolder().toPath(),
             PaperDiagnostics.resourceProvider(plugin),
             schemaRegistry,
+            null,
+            diag -> PaperDiagnostics.flush(diag, plugin.getComponentLogger()),
+            plugin.getComponentLogger()::info
+        );
+    }
+
+    public PluginConfig(
+        ConfigManager configManager,
+        Plugin plugin,
+        MetadataSchemaRegistry schemaRegistry,
+        @Nullable MessageBundle messages
+    ) {
+        this(
+            configManager,
+            plugin.getDataFolder().toPath(),
+            PaperDiagnostics.resourceProvider(plugin),
+            schemaRegistry,
+            messages,
             diag -> PaperDiagnostics.flush(diag, plugin.getComponentLogger()),
             plugin.getComponentLogger()::info
         );
@@ -88,6 +108,7 @@ public final class PluginConfig {
             dataDirectory,
             resourceProvider,
             new MetadataSchemaRegistry(ServerVersion.V_1_21_4),
+            null,
             diagnosticConsumer,
             infoSink
         );
@@ -101,10 +122,25 @@ public final class PluginConfig {
         Consumer<ConfigDiagnostics> diagnosticConsumer,
         Consumer<String> infoSink
     ) {
+        this(
+            configManager, dataDirectory, resourceProvider, schemaRegistry, null, diagnosticConsumer, infoSink
+        );
+    }
+
+    public PluginConfig(
+        ConfigManager configManager,
+        Path dataDirectory,
+        ResourceProvider resourceProvider,
+        MetadataSchemaRegistry schemaRegistry,
+        @Nullable MessageBundle messages,
+        Consumer<ConfigDiagnostics> diagnosticConsumer,
+        Consumer<String> infoSink
+    ) {
         this.configManager = Objects.requireNonNull(configManager, "configManager");
         this.dataDirectory = Objects.requireNonNull(dataDirectory, "dataDirectory");
         this.resourceProvider = Objects.requireNonNull(resourceProvider, "resourceProvider");
         this.schemaRegistry = Objects.requireNonNull(schemaRegistry, "schemaRegistry");
+        this.messages = messages;
         this.diagnosticConsumer = Objects.requireNonNull(diagnosticConsumer, "diagnosticConsumer");
         this.infoSink = Objects.requireNonNull(infoSink, "infoSink");
 
@@ -116,7 +152,7 @@ public final class PluginConfig {
         );
 
         this.petsDirectory = configManager.directory(dataDirectory.resolve("pets"))
-            .<PetDefinition>factory((id, section) -> PetProfileParser.parse(id, section, mainHandle.get()).orElse(null))
+            .<PetDefinition>factory((id, section) -> PetProfileParser.parse(id, section, mainHandle.get(), this.messages).orElse(null))
             .rootKey("pets")
             .recursive()
             .duplicatePolicy(DirectoryConfig.DuplicateKeyPolicy.ERROR_AND_SKIP)
@@ -127,7 +163,8 @@ public final class PluginConfig {
             configManager,
             dataDirectory,
             resourceProvider,
-            schemaRegistry
+            schemaRegistry,
+            this.messages
         );
         this.actionCatalog = loadedActions;
 
@@ -136,7 +173,7 @@ public final class PluginConfig {
         startup.addAll(petsDirectory.diagnostics());
         startup.addAll(loadedActions.diagnostics());
 
-        this.definitionsById = buildPetIndex(petsDirectory.all(), startup);
+        this.definitionsById = buildPetIndex(petsDirectory.all(), startup, this.messages);
         this.lastDiagnostics = startup;
         diagnosticConsumer.accept(startup);
         infoSink.accept("通过 aether-config 成功加载了 " + definitionsById.size() + " 个宠物模板，以及 " + loadedActions.blueprints().size() + " 个动作脚本。");
@@ -159,7 +196,8 @@ public final class PluginConfig {
             configManager,
             dataDirectory,
             resourceProvider,
-            schemaRegistry
+            schemaRegistry,
+            this.messages
         );
         this.actionCatalog = nextCatalog;
 
@@ -169,7 +207,7 @@ public final class PluginConfig {
         combined.addAll(nextCatalog.diagnostics());
 
         if (petsRes.changed() || mainRes.changed()) {
-            this.definitionsById = buildPetIndex(petsRes.value(), combined);
+            this.definitionsById = buildPetIndex(petsRes.value(), combined, this.messages);
         }
         catalogRevision.incrementAndGet();
 
@@ -191,7 +229,8 @@ public final class PluginConfig {
 
     private static Map<String, PetDefinition> buildPetIndex(
         Map<String, PetDefinition> rawEntries,
-        ConfigDiagnostics diagnostics
+        ConfigDiagnostics diagnostics,
+        @Nullable MessageBundle messages
     ) {
         if (rawEntries.isEmpty()) {
             return Map.of();
@@ -203,11 +242,14 @@ public final class PluginConfig {
             }
             String key = def.id().toLowerCase(Locale.ROOT);
             if (index.containsKey(key)) {
+                String msg = (messages != null && messages.hasKey(null, "diagnostics.pet-duplicate-id"))
+                    ? messages.raw("diagnostics.pet-duplicate-id").replace("{id}", def.id())
+                    : "Duplicate pet template ID '" + def.id() + "' (case-insensitive), skipped.";
                 diagnostics.error(
                     DiagnosticCategory.SCHEMA,
                     SourceSpan.ofSource("pets"),
                     "pets." + def.id(),
-                    "宠物模板 ID '" + def.id() + "' 存在重复冲突（忽略大小写），已跳过。"
+                    msg
                 );
                 continue;
             }
@@ -224,12 +266,28 @@ public final class PluginConfig {
         return mainHandle.get();
     }
 
-    public DatabaseConfigSection database() {
+    public MainConfig.CommandSettings commands() {
+        return mainHandle.get().commands();
+    }
+
+    public DatabaseConfig database() {
         return mainHandle.get().database();
     }
 
     public MainConfig.GeneralSettings settings() {
         return mainHandle.get().settings();
+    }
+
+    public MainConfig.VisibilitySettings visibility() {
+        return mainHandle.get().visibility();
+    }
+
+    public MainConfig.VisualSettings visual() {
+        return mainHandle.get().visual();
+    }
+
+    public MainConfig.NicknameSettings nickname() {
+        return mainHandle.get().nickname();
     }
 
     public MainConfig.MovementSettings movement() {
@@ -255,6 +313,10 @@ public final class PluginConfig {
 
     public MainConfig.PermissionSettings permissions() {
         return mainHandle.get().permissions();
+    }
+
+    public MainConfig.HooksSettings hooks() {
+        return mainHandle.get().hooks();
     }
 
     public long catalogRevision() {

@@ -33,7 +33,7 @@ import com.aether.pets.packet.VirtualEntityGroup;
 import com.aether.pets.reaction.OwnerReactionController;
 import com.aether.pets.runtime.AetherPetsRuntime;
 import com.aether.pets.runtime.OwnerStateBuffer;
-import com.aether.runtime.loop.ShardedEventLoop;
+import com.aether.loop.ShardedEventLoop;
 import com.aether.pets.runtime.VoxelPassabilityMask;
 import com.aether.packet.SpatialViewerTracker;
 import com.aether.packet.WorldSpatialGrid;
@@ -153,19 +153,46 @@ public final class ActivePetImpl implements ActivePet {
         );
         this.phaseSeed = entityGroup.primary().entityId() & 0xFF;
 
+        MainConfig.FollowMode followMode = moveCfg.followMode();
+        if (definition.followModeOverride() != null && !definition.followModeOverride().isBlank()) {
+            try {
+                followMode = MainConfig.FollowMode.valueOf(
+                    definition.followModeOverride().trim().toUpperCase(Locale.ROOT).replace('-', '_')
+                );
+            } catch (IllegalArgumentException ignored) {
+            }
+        }
+        double comfortRadius = definition.comfortRadiusOverride() != null
+            ? definition.comfortRadiusOverride()
+            : moveCfg.comfortRadius();
+        double stopRadius = definition.stopRadiusOverride() != null
+            ? definition.stopRadiusOverride()
+            : moveCfg.stopRadius();
+        double personalRadius = definition.personalRadiusOverride() != null
+            ? definition.personalRadiusOverride()
+            : moveCfg.personalRadius();
+        double bobbingAmp = definition.bobbingAmplitudeOverride() != null
+            ? definition.bobbingAmplitudeOverride()
+            : moveCfg.bobbingAmplitude();
+        double bobbingFreq = definition.bobbingFrequencyOverride() != null
+            ? definition.bobbingFrequencyOverride()
+            : moveCfg.bobbingFrequency();
+
         this.navigator = new FloatingNavigatorImpl(
             new Vec3(startX, startY, startZ),
-            new ShoulderOffsetFormation(moveCfg.shoulderOffset()),
-            moveCfg.followMode(),
-            moveCfg.comfortRadius(),
-            moveCfg.stopRadius(),
+            new ShoulderOffsetFormation(definition.shoulderOffset() != null ? definition.shoulderOffset() : moveCfg.shoulderOffset()),
+            followMode,
+            comfortRadius,
+            stopRadius,
             moveCfg.springStiffness(),
             moveCfg.springDamping(),
             moveCfg.maxSpeed(),
-            moveCfg.bobbingAmplitude(),
-            moveCfg.bobbingFrequency(),
+            bobbingAmp,
+            bobbingFreq,
             moveCfg.teleportDistance(),
-            moveCfg.avoidanceStrength()
+            moveCfg.avoidanceStrength(),
+            personalRadius,
+            moveCfg.idleDelayTicks()
         );
 
         this.actionContext = new ActionContextImpl(this, entityGroup, true, runtime.viewerTracker().grid());
@@ -311,7 +338,8 @@ public final class ActivePetImpl implements ActivePet {
         this.snapshotTask = runtime.scheduler().runForEntityTimer(
             owner,
             task -> {
-                if (!spawned.get() || !owner.isOnline() || owner.isDead()) {
+                boolean deadStop = owner.isDead() && runtime.pluginConfig().settings().despawnOnDeath();
+                if (!spawned.get() || !owner.isOnline() || deadStop) {
                     despawn();
                     onRetired.run();
                     return;
@@ -368,10 +396,13 @@ public final class ActivePetImpl implements ActivePet {
         UUID currentWorldId = currentWorld.getUID();
         String worldName = currentWorld.getName();
 
-        boolean hidden = owner.isInvisible()
-            || owner.getGameMode() == GameMode.SPECTATOR
-            || runtime.pluginConfig().settings().normalizedBlacklist()
-                .contains(worldName.toLowerCase(Locale.ROOT));
+        var settingsCfg = runtime.pluginConfig().settings();
+        var visCfg = runtime.pluginConfig().visibility();
+        boolean hidden = (visCfg.hideWhenInvisible() && owner.isInvisible())
+            || (visCfg.hideWhenVanished() && isVanished(owner))
+            || visCfg.isGameModeHidden(owner.getGameMode())
+            || (visCfg.hideInCombat() && runtime.petManagerImpl().isInCombat(ownerUuid, visCfg.combatHideSeconds()))
+            || !settingsCfg.isWorldAllowed(worldName);
 
         int stateFlags = 0;
         if (owner.isSneaking()) stateFlags |= OwnerStateBuffer.FLAG_SNEAKING;
@@ -474,7 +505,6 @@ public final class ActivePetImpl implements ActivePet {
         boolean hasActiveAction = actionMachine.hasAnyActiveAction();
         if (!hasActiveAction
             && idleCfg.enabled()
-            && navigator.isOwnerStationary()
             && navigator.getOwnerStationaryTicks() >= idleCfg.delayTicks()
             && (tickCounter - lastIdleAttemptTick) >= idleCfg.attemptIntervalTicks()) {
             lastIdleAttemptTick = (int) tickCounter;
@@ -619,6 +649,26 @@ public final class ActivePetImpl implements ActivePet {
         } else if (runtime.plugin().isEnabled()) {
             runtime.scheduler().runForEntity(owner, task, null);
         }
+    }
+
+    private static boolean isVanished(Player owner) {
+        if (!owner.hasMetadata("vanished")) {
+            return false;
+        }
+        for (var mv : owner.getMetadata("vanished")) {
+            if (mv.asBoolean()) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    public com.aether.pets.action.script.ActionTriggerConfig.GlobalSettings globalSettings() {
+        return runtime.pluginConfig().triggers().global();
+    }
+
+    public MainConfig.VisualSettings visualSettings() {
+        return runtime.pluginConfig().visual();
     }
 
     public @Nullable OwnerStateBuffer.OwnerState latestOwnerState() {
@@ -779,13 +829,33 @@ public final class ActivePetImpl implements ActivePet {
             entityGroup.configureNametag(null, 0.0f, 1.0f, style);
             return;
         }
-        Component component = (nickname != null && !nickname.isBlank())
-            ? runtime.messageService().deserialize(style.format(), MessageBundle.unparsed("nickname", nickname))
-            : runtime.messageService().deserialize(definition.displayName());
-        float yOffset = (appearance instanceof ArmorStandAppearance as && as.isMarker())
-            ? style.markerYOffset()
-            : style.yOffset();
-        float tagScale = (float) Math.max(0.5, appearance.scale() + style.scaleBonus());
+        Player owner = owner();
+        String ownerName = owner != null ? owner.getName() : "";
+        Component petDisplay = runtime.messageService().deserialize(definition.displayName());
+        boolean allowMini = runtime.pluginConfig().nickname().allowMiniMessage();
+        boolean hasCustomNick = nickname != null && !nickname.isBlank();
+
+        Component component;
+        if (hasCustomNick || style.applyFormatWithoutNickname()) {
+            var nickResolver = hasCustomNick
+                ? (allowMini ? MessageBundle.parsed("nickname", nickname) : MessageBundle.unparsed("nickname", nickname))
+                : MessageBundle.parsed("nickname", definition.displayName());
+            component = runtime.messageService().deserialize(
+                style.format(),
+                nickResolver,
+                MessageBundle.unparsed("owner", ownerName),
+                MessageBundle.component("pet", petDisplay),
+                MessageBundle.unparsed("pet_id", definition.id())
+            );
+        } else {
+            component = petDisplay;
+        }
+        float yOffset = definition.nametagYOffsetOverride() != null
+            ? definition.nametagYOffsetOverride()
+            : ((appearance instanceof ArmorStandAppearance as && as.isMarker())
+                ? style.markerYOffset()
+                : style.yOffset());
+        float tagScale = (float) Math.max(style.minScale(), appearance.scale() + style.scaleBonus());
         entityGroup.configureNametag(component, yOffset, tagScale, style);
     }
 

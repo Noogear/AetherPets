@@ -52,7 +52,9 @@ class DeclarativePetMenuTest {
         MessageBundle bundle = MessageBundle.loadDefault(
             cm, tempDir,
             p -> getClass().getClassLoader().getResourceAsStream(p.startsWith("/") ? p.substring(1) : p),
-            "zh_CN"
+            "zh_CN",
+            "lang/zh_CN.yml",
+            "lang/en_US.yml"
         );
         List<String> textsToScan = new java.util.ArrayList<>(spec.titles());
         spec.icons().values().forEach(icon -> collectTexts(icon, textsToScan));

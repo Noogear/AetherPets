@@ -5,6 +5,8 @@ import com.aether.packet.MetadataWriter;
 import com.aether.item.GuiItemSpec;
 import com.aether.hook.skin.SkinSource;
 import com.aether.pets.api.appearance.*;
+import com.aether.pets.api.math.Vec3;
+import com.aether.pets.config.MainConfig;
 import com.github.retrooper.packetevents.protocol.entity.pose.EntityPose;
 import com.github.retrooper.packetevents.protocol.entity.type.EntityType;
 import com.github.retrooper.packetevents.protocol.entity.type.EntityTypes;
@@ -26,6 +28,7 @@ public final class ArmorStandAppearance implements PetAppearance {
     private final boolean marker;
     private final List<MetadataTrait> traits;
     private final Map<EquipmentSlot, GuiItemSpec> equipment;
+    private final MainConfig.ArmorStandPosePresets posePresets;
 
     public ArmorStandAppearance(
         double scale,
@@ -35,6 +38,19 @@ public final class ArmorStandAppearance implements PetAppearance {
         boolean marker,
         List<MetadataTrait> traits,
         Map<EquipmentSlot, GuiItemSpec> equipment
+    ) {
+        this(scale, visible, small, arms, marker, traits, equipment, MainConfig.ArmorStandPosePresets.DEFAULT);
+    }
+
+    public ArmorStandAppearance(
+        double scale,
+        boolean visible,
+        boolean small,
+        boolean arms,
+        boolean marker,
+        List<MetadataTrait> traits,
+        Map<EquipmentSlot, GuiItemSpec> equipment,
+        MainConfig.ArmorStandPosePresets posePresets
     ) {
         this.scale = scale;
         this.visible = visible;
@@ -47,6 +63,7 @@ public final class ArmorStandAppearance implements PetAppearance {
             copy.putAll(equipment);
         }
         this.equipment = Collections.unmodifiableMap(copy);
+        this.posePresets = posePresets != null ? posePresets : MainConfig.ArmorStandPosePresets.DEFAULT;
     }
 
     @Override
@@ -102,31 +119,33 @@ public final class ArmorStandAppearance implements PetAppearance {
 
     @Override
     public void applyPose(MetadataWriter writer, EntityPose pose) {
-        if (pose == EntityPose.SITTING || pose == EntityPose.CROUCHING) {
-            writer.setArmorStandHeadRotation(pose == EntityPose.CROUCHING ? 18f : 5f, 0f, 0f);
-            writer.setArmorStandBodyRotation(pose == EntityPose.CROUCHING ? 15f : 0f, 0f, 0f);
-            writer.setArmorStandLeftArmRotation(-45f, 0f, -10f);
-            writer.setArmorStandRightArmRotation(-45f, 0f, 10f);
-            writer.setArmorStandLeftLegRotation(-80f, -12f, 0f);
-            writer.setArmorStandRightLegRotation(-80f, 12f, 0f);
+        if (pose == EntityPose.CROUCHING) {
+            applyPreset(writer, posePresets.crouching());
+        } else if (pose == EntityPose.SITTING) {
+            applyPreset(writer, posePresets.sitting());
         } else if (pose == EntityPose.SLEEPING) {
-            writer.setArmorStandHeadRotation(75f, 0f, 0f);
-            writer.setArmorStandBodyRotation(80f, 0f, 0f);
-            writer.setArmorStandLeftArmRotation(65f, 0f, -5f);
-            writer.setArmorStandRightArmRotation(65f, 0f, 5f);
-            writer.setArmorStandLeftLegRotation(75f, 0f, -2f);
-            writer.setArmorStandRightLegRotation(75f, 0f, 2f);
+            applyPreset(writer, posePresets.sleeping());
         } else {
             applyDefaultLimbs(writer);
         }
     }
 
     private void applyDefaultLimbs(MetadataWriter writer) {
-        writer.setArmorStandHeadRotation(0f, 0f, 0f);
-        writer.setArmorStandBodyRotation(0f, 0f, 0f);
-        writer.setArmorStandLeftArmRotation(-10f, 0f, -10f);
-        writer.setArmorStandRightArmRotation(-15f, 0f, 10f);
-        writer.setArmorStandLeftLegRotation(-1f, 0f, -1f);
-        writer.setArmorStandRightLegRotation(1f, 0f, 1f);
+        applyPreset(writer, posePresets.standing());
+    }
+
+    private static void applyPreset(MetadataWriter writer, MainConfig.ArmorStandPosePreset preset) {
+        Vec3 h = preset.head();
+        Vec3 b = preset.body();
+        Vec3 la = preset.leftArm();
+        Vec3 ra = preset.rightArm();
+        Vec3 ll = preset.leftLeg();
+        Vec3 rl = preset.rightLeg();
+        writer.setArmorStandHeadRotation((float) h.x(), (float) h.y(), (float) h.z());
+        writer.setArmorStandBodyRotation((float) b.x(), (float) b.y(), (float) b.z());
+        writer.setArmorStandLeftArmRotation((float) la.x(), (float) la.y(), (float) la.z());
+        writer.setArmorStandRightArmRotation((float) ra.x(), (float) ra.y(), (float) ra.z());
+        writer.setArmorStandLeftLegRotation((float) ll.x(), (float) ll.y(), (float) ll.z());
+        writer.setArmorStandRightLegRotation((float) rl.x(), (float) rl.y(), (float) rl.z());
     }
 }

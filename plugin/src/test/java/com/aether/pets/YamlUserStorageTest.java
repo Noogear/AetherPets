@@ -1,7 +1,7 @@
 package com.aether.pets;
 
 import com.aether.pets.api.pet.UserPetData;
-import com.aether.runtime.executor.BackgroundIoExecutor;
+import com.aether.loop.BackgroundIoExecutor;
 import com.aether.pets.storage.YamlUserStorage;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;

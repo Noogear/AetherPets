@@ -77,7 +77,9 @@ public final class PluginEventBridge implements Listener {
 
     @EventHandler(priority = EventPriority.MONITOR)
     public void onDeath(PlayerDeathEvent event) {
-        runtime.petManagerImpl().despawnPet(event.getEntity().getUniqueId());
+        if (runtime.pluginConfig().settings().despawnOnDeath()) {
+            runtime.petManagerImpl().despawnPet(event.getEntity().getUniqueId());
+        }
     }
 
     @EventHandler(priority = EventPriority.MONITOR)
@@ -109,8 +111,8 @@ public final class PluginEventBridge implements Listener {
         runtime.viewerTracker().refreshPlayerUser(player, player.getLocation());
 
         PetManagerImpl petManager = runtime.petManagerImpl();
-        String worldName = player.getWorld().getName().toLowerCase(Locale.ROOT);
-        if (runtime.pluginConfig().settings().normalizedBlacklist().contains(worldName)) {
+        String worldName = player.getWorld().getName();
+        if (!runtime.pluginConfig().settings().isWorldAllowed(worldName)) {
             petManager.despawnPet(player.getUniqueId());
             return;
         }
@@ -151,6 +153,7 @@ public final class PluginEventBridge implements Listener {
     @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
     public void onEntityDamage(EntityDamageEvent event) {
         if (event.getEntity() instanceof Player victim) {
+            runtime.petManagerImpl().markInCombat(victim.getUniqueId());
             double minDamage = runtime.pluginConfig().triggers().reactions().hurtMinDamage();
             double dmg = event.getFinalDamage();
             if (minDamage <= 0.0 ? dmg > 0.0 : dmg >= minDamage) {
@@ -162,6 +165,7 @@ public final class PluginEventBridge implements Listener {
     @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
     public void onEntityAttack(EntityDamageByEntityEvent event) {
         if (event.getDamager() instanceof Player attacker) {
+            runtime.petManagerImpl().markInCombat(attacker.getUniqueId());
             runtime.petManagerImpl().emitOwnerPulse(attacker.getUniqueId(), OwnerStateBuffer.PULSE_ATTACK);
         }
     }

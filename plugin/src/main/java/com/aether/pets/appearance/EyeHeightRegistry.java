@@ -10,7 +10,10 @@ import org.bukkit.plugin.Plugin;
 
 import java.io.InputStream;
 import java.io.InputStreamReader;
+import java.io.Reader;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
@@ -21,35 +24,58 @@ import java.util.concurrent.ConcurrentHashMap;
  */
 public final class EyeHeightRegistry {
 
+    private static final String RESOURCE_PATH = "settings/entity-heights.yml";
+
     private final Map<EntityType, EntityDimensions> dimensions = new ConcurrentHashMap<>();
 
     public void loadDefaults(Plugin plugin) {
         dimensions.clear();
-        try (InputStream in = plugin.getResource("settings/entity-heights.yml")) {
-            if (in == null) {
+        Path diskFile = plugin.getDataFolder().toPath().resolve(RESOURCE_PATH);
+        try {
+            if (!Files.exists(diskFile)) {
+                try (InputStream bundled = plugin.getResource(RESOURCE_PATH)) {
+                    if (bundled != null) {
+                        Files.createDirectories(diskFile.getParent());
+                        Files.copy(bundled, diskFile);
+                    }
+                }
+            }
+            if (Files.exists(diskFile)) {
+                try (Reader reader = Files.newBufferedReader(diskFile, StandardCharsets.UTF_8)) {
+                    parseInto(reader);
+                }
                 return;
             }
-            ConfigManager cm = ConfigManager.builder().format(YamlFormat.create()).build();
-            ConfigSection root = cm.parseSection(
-                "settings/entity-heights.yml",
-                new InputStreamReader(in, StandardCharsets.UTF_8),
-                new ConfigDiagnostics()
-            );
-            for (String key : root.keys()) {
-                if (!root.isSection(key)) {
-                    continue;
+            try (InputStream in = plugin.getResource(RESOURCE_PATH)) {
+                if (in == null) {
+                    return;
                 }
-                ConfigSection section = root.section(key);
-                EntityType type = EntityTypes.getByName(key);
-                if (type == null) {
-                    continue;
-                }
-                double height = section.getDouble("height", 1.8);
-                double eyeHeight = section.getDouble("eye-height", 1.5);
-                dimensions.put(type, new EntityDimensions(height, eyeHeight));
+                parseInto(new InputStreamReader(in, StandardCharsets.UTF_8));
             }
         } catch (Exception ex) {
             plugin.getLogger().warning("Failed to load entity-heights.yml: " + ex.getMessage());
+        }
+    }
+
+    private void parseInto(Reader reader) {
+        ConfigManager cm = ConfigManager.builder().format(YamlFormat.create()).build();
+        ConfigSection root = cm.parseSection(
+            RESOURCE_PATH,
+            reader,
+            new ConfigDiagnostics()
+        );
+        for (String key : root.keys()) {
+            if (!root.isSection(key)) {
+                continue;
+            }
+            ConfigSection section = root.section(key);
+            EntityType type = EntityTypes.getByName(key);
+            if (type == null) {
+                continue;
+            }
+            double height = section.getDouble("height", 1.8);
+            double eyeHeight = section.getDouble("eye-height", 1.5);
+            dimensions.put(type, new EntityDimensions(height, eyeHeight));
         }
     }
 

@@ -76,6 +76,20 @@ public final class TraitLibrary {
         };
     }
 
+        public static MetadataTrait tamed(boolean tamed) {
+        return new MetadataTrait() {
+            @Override
+            public String id() {
+                return "tamed";
+            }
+
+            @Override
+            public void apply(MetadataWriter writer, EntityType entityType) {
+                writer.setTamed(tamed);
+            }
+        };
+    }
+
     public static MetadataTrait sitting(boolean sitting) {
         return new MetadataTrait() {
             @Override

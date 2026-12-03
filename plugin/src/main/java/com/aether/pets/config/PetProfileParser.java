@@ -2,6 +2,7 @@ package com.aether.pets.config;
 
 import com.aether.config.diagnostic.DiagnosticCategory;
 import com.aether.config.node.ConfigNode;
+import com.aether.config.paper.MessageBundle;
 import com.aether.config.paper.PaperCodecs;
 import com.aether.config.view.ConfigSection;
 import com.aether.config.view.ConfigValue;
@@ -23,21 +24,30 @@ import java.util.*;
 public final class PetProfileParser {
 
     private static final Set<String> PET_KEYS = Set.of(
-        "display-name", "permission", "appearance", "movement", "interaction", "menu-item", "actions"
+        "display-name", "permission", "appearance", "movement", "interaction", "menu-item", "actions", "nametag"
     );
     private static final Set<String> APPEARANCE_KEYS = Set.of(
         "type", "entity", "scale", "visible", "glowing", "baby", "small", "arms", "marker",
-        "skin", "skin-signature", "equipment", "properties"
+        "skin", "skin-signature", "equipment", "properties",
+        "item-display-transform", "display-transform", "interpolation-duration"
     );
     private static final Set<String> EQUIPMENT_KEYS = Set.of(
         "head", "chest", "legs", "feet", "mainHand", "offHand", "body"
     );
-    private static final Set<String> MOVEMENT_KEYS = Set.of("height-offset", "shoulder-offset");
+    private static final Set<String> MOVEMENT_KEYS = Set.of(
+        "height-offset", "shoulder-offset", "follow-mode",
+        "comfort-radius", "stop-radius", "personal-radius",
+        "bobbing-amplitude", "bobbing-frequency"
+    );
     private static final Set<String> OFFSET_KEYS = Set.of("x", "y", "z");
     private static final Set<String> INTERACTION_KEYS = Set.of("enabled", "hitbox");
     private static final Set<String> HITBOX_KEYS = Set.of("width", "height");
+    private static final Set<String> NAMETAG_KEYS = Set.of("y-offset");
     private static final Set<String> ITEM_KEYS = Set.of(
-        "material", "name", "lore", "custom-model-data", "color", "texture", "signature", "trim"
+        "material", "amount", "name", "lore", "glow", "hide-tooltip",
+        "item-model", "custom-model-data", "head", "skull", "skin",
+        "color", "flags", "item-flags", "enchantments",
+        "texture", "signature", "trim", "trim-material", "trim-pattern"
     );
     private static final Set<String> TRIM_KEYS = Set.of("material", "pattern");
     private static final Set<String> ACTION_KEYS = Set.of("idle", "default");
@@ -49,6 +59,15 @@ public final class PetProfileParser {
         String rawId,
         ConfigSection section,
         MainConfig mainConfig
+    ) {
+        return parse(rawId, section, mainConfig, null);
+    }
+
+    public static Optional<PetDefinition> parse(
+        String rawId,
+        ConfigSection section,
+        MainConfig mainConfig,
+        @Nullable MessageBundle messages
     ) {
         if (section == null || section.isEmpty()) {
             return Optional.empty();
@@ -65,11 +84,14 @@ public final class PetProfileParser {
         String appearanceType = appSec.getString("type", "auto");
         String entityType = appSec.getString("entity", "allay");
         if (entityType == null || entityType.isBlank()) {
+            String msg = (messages != null && messages.hasKey(null, "diagnostics.pet-missing-entity"))
+                ? messages.raw("diagnostics.pet-missing-entity")
+                : "Missing required appearance.entity type.";
             section.diagnostics().error(
                 DiagnosticCategory.SCHEMA,
                 appSec.span(),
                 appSec.fullPath("entity"),
-                "缺少必填的 appearance.entity 实体类型。"
+                msg
             );
             return Optional.empty();
         }
@@ -106,6 +128,13 @@ public final class PetProfileParser {
                     properties.put(pKey, scalar.value());
                 }
             }
+        }
+        String displayTransformProp = appSec.getString("item-display-transform", appSec.getString("display-transform", null));
+        if (displayTransformProp != null && !displayTransformProp.isBlank()) {
+            properties.putIfAbsent("item-display-transform", displayTransformProp.trim());
+        }
+        if (appSec.has("interpolation-duration")) {
+            properties.putIfAbsent("interpolation-duration", appSec.getInt("interpolation-duration", 2, 0, 40));
         }
 
         // 2. Menu display item
@@ -145,6 +174,28 @@ public final class PetProfileParser {
                 sSec.getDouble("z", shoulderOffset.z(), -5.0, 5.0)
             );
         }
+        String followModeOverride = moveSec.has("follow-mode")
+            ? moveSec.getString("follow-mode", null) : null;
+        Double comfortRadiusOverride = moveSec.has("comfort-radius")
+            ? moveSec.getDouble("comfort-radius", mainConfig.movement().comfortRadius(), 1.0, 8.0) : null;
+        Double stopRadiusOverride = moveSec.has("stop-radius")
+            ? moveSec.getDouble("stop-radius", mainConfig.movement().stopRadius(), 0.8, 6.0) : null;
+        Double personalRadiusOverride = moveSec.has("personal-radius")
+            ? moveSec.getDouble("personal-radius", mainConfig.movement().personalRadius(), 0.2, 4.0) : null;
+        Double bobbingAmpOverride = moveSec.has("bobbing-amplitude")
+            ? moveSec.getDouble("bobbing-amplitude", mainConfig.movement().bobbingAmplitude(), 0.0, 1.5) : null;
+        Double bobbingFreqOverride = moveSec.has("bobbing-frequency")
+            ? moveSec.getDouble("bobbing-frequency", mainConfig.movement().bobbingFrequency(), 0.01, 1.0) : null;
+
+        // 3b. Per-pet nametag override
+        Float nametagYOffsetOverride = null;
+        if (section.isSection("nametag")) {
+            ConfigSection tagSec = section.section("nametag");
+            tagSec.warnUnknownKeys(NAMETAG_KEYS);
+            if (tagSec.has("y-offset")) {
+                nametagYOffsetOverride = (float) tagSec.getDouble("y-offset", mainConfig.nametag().yOffset(), -2.0, 4.0);
+            }
+        }
 
         // 4. Interaction & hitbox
         ConfigSection interSec = section.section("interaction");
@@ -178,7 +229,14 @@ public final class PetProfileParser {
             hitboxHeight,
             displayItem,
             idleActions,
-            defaultAction
+            defaultAction,
+            followModeOverride,
+            comfortRadiusOverride,
+            stopRadiusOverride,
+            personalRadiusOverride,
+            bobbingAmpOverride,
+            bobbingFreqOverride,
+            nametagYOffsetOverride
         ));
     }
 

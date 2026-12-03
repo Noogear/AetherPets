@@ -14,6 +14,15 @@ public interface UserStorage {
 
     CompletableFuture<UserPetData> load(UUID uuid, String defaultPetId);
 
+    default CompletableFuture<UserPetData> load(
+        UUID uuid,
+        String defaultPetId,
+        boolean defaultEnabled,
+        boolean defaultNicknameVisible
+    ) {
+        return load(uuid, defaultPetId);
+    }
+
     CompletableFuture<Void> save(UserPetData data);
 
     void close();

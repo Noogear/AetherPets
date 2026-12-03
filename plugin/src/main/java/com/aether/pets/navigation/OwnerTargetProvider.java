@@ -23,6 +23,23 @@ public final class OwnerTargetProvider implements TargetProvider {
     private double lastOwnerZ;
     private boolean hasLastPos;
     private int stationaryTicks;
+    private volatile int idleDelayTicks;
+
+    public OwnerTargetProvider() {
+        this(20);
+    }
+
+    public OwnerTargetProvider(int idleDelayTicks) {
+        this.idleDelayTicks = Math.max(1, idleDelayTicks);
+    }
+
+    public int idleDelayTicks() {
+        return idleDelayTicks;
+    }
+
+    public void setIdleDelayTicks(int idleDelayTicks) {
+        this.idleDelayTicks = Math.max(1, idleDelayTicks);
+    }
 
     @Override
     public Optional<TargetPoint> resolveTarget(ActivePet pet) {
@@ -74,7 +91,7 @@ public final class OwnerTargetProvider implements TargetProvider {
         float pitch
     ) {
         updateStationary(x, y, z);
-        return new TargetPoint(world, new Vec3(x, y, z), yaw, pitch, stationaryTicks >= 20);
+        return new TargetPoint(world, new Vec3(x, y, z), yaw, pitch, stationaryTicks >= idleDelayTicks);
     }
 
     public int stationaryTicks() {
@@ -82,6 +99,6 @@ public final class OwnerTargetProvider implements TargetProvider {
     }
 
     public boolean isStationary() {
-        return stationaryTicks >= 20;
+        return stationaryTicks >= idleDelayTicks;
     }
 }

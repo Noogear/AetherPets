@@ -32,6 +32,8 @@ public final class DisplayAppearance implements PetAppearance {
     private final @Nullable GuiItemSpec displayItem;
     private final byte billboardOrdinal;
     private final @Nullable String blockStateSpec;
+    private final byte itemDisplayTransform;
+    private final int interpolationDuration;
     private final List<MetadataTrait> traits;
 
     public DisplayAppearance(
@@ -41,7 +43,7 @@ public final class DisplayAppearance implements PetAppearance {
         byte billboardOrdinal,
         List<MetadataTrait> traits
     ) {
-        this(entityType, scale, displayItem, billboardOrdinal, null, traits);
+        this(entityType, scale, displayItem, billboardOrdinal, null, (byte) 8, 2, traits);
     }
 
     public DisplayAppearance(
@@ -52,11 +54,26 @@ public final class DisplayAppearance implements PetAppearance {
         @Nullable String blockStateSpec,
         List<MetadataTrait> traits
     ) {
+        this(entityType, scale, displayItem, billboardOrdinal, blockStateSpec, (byte) 8, 2, traits);
+    }
+
+    public DisplayAppearance(
+        EntityType entityType,
+        double scale,
+        @Nullable GuiItemSpec displayItem,
+        byte billboardOrdinal,
+        @Nullable String blockStateSpec,
+        byte itemDisplayTransform,
+        int interpolationDuration,
+        List<MetadataTrait> traits
+    ) {
         this.entityType = entityType;
         this.scale = scale;
         this.displayItem = displayItem;
         this.billboardOrdinal = billboardOrdinal;
         this.blockStateSpec = blockStateSpec;
+        this.itemDisplayTransform = itemDisplayTransform;
+        this.interpolationDuration = Math.max(0, interpolationDuration);
         this.traits = List.copyOf(traits);
     }
 
@@ -106,8 +123,8 @@ public final class DisplayAppearance implements PetAppearance {
         float s = (float) scale;
         writer.setDisplayScale(s, s, s);
         writer.setTextDisplayBillboard(billboardOrdinal);
-        writer.setCustomRaw(MetadataSchemaRegistry.DISPLAY_POS_ROT_INTERP_DURATION, EntityDataTypes.INT, 2);
-        writer.setCustomRaw(MetadataSchemaRegistry.DISPLAY_TRANSFORM_INTERP_DURATION, EntityDataTypes.INT, 2);
+        writer.setCustomRaw(MetadataSchemaRegistry.DISPLAY_POS_ROT_INTERP_DURATION, EntityDataTypes.INT, interpolationDuration);
+        writer.setCustomRaw(MetadataSchemaRegistry.DISPLAY_TRANSFORM_INTERP_DURATION, EntityDataTypes.INT, interpolationDuration);
 
         if (entityType.equals(EntityTypes.ITEM_DISPLAY) && displayItem != null) {
             writer.setCustomRaw(
@@ -115,7 +132,7 @@ public final class DisplayAppearance implements PetAppearance {
                 EntityDataTypes.ITEMSTACK,
                 AetherPetsRuntime.ITEM_FACTORY.toPacket(displayItem, owner)
             );
-            writer.setCustomRaw(MetadataSchemaRegistry.ITEM_DISPLAY_TYPE, EntityDataTypes.BYTE, (byte) 8); // FIXED
+            writer.setCustomRaw(MetadataSchemaRegistry.ITEM_DISPLAY_TYPE, EntityDataTypes.BYTE, itemDisplayTransform);
         } else if (entityType.equals(EntityTypes.BLOCK_DISPLAY)) {
             int stateId = resolveBlockStateId();
             writer.setCustomRaw(MetadataSchemaRegistry.BLOCK_DISPLAY_STATE, EntityDataTypes.BLOCK_STATE, stateId);

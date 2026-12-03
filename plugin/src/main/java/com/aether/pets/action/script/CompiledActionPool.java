@@ -125,6 +125,7 @@ public final class CompiledActionPool {
         }
         List<Supplier<PetAction>> boundSuppliers = new ArrayList<>(actionIds.length);
         int[] weights = new int[actionIds.length];
+        int maxPriority = Integer.MIN_VALUE;
         int count = 0;
         int sum = 0;
         int prevCum = 0;
@@ -134,6 +135,7 @@ public final class CompiledActionPool {
             Supplier<PetAction> factory = registry.resolveFactoryForEntity(actionIds[i], entityType);
             if (factory != null) {
                 boundSuppliers.add(factory);
+                maxPriority = Math.max(maxPriority, registry.resolveMaxPriorityForEntity(actionIds[i], entityType));
                 sum += itemWeight;
                 weights[count++] = sum;
             }
@@ -144,26 +146,33 @@ public final class CompiledActionPool {
         return new BoundPool(
             boundSuppliers.toArray(Supplier[]::new),
             Arrays.copyOf(weights, count),
-            sum
+            sum,
+            maxPriority
         );
     }
 
     public static final class BoundPool {
 
-        public static final BoundPool EMPTY = new BoundPool(new Supplier[0], new int[0], 0);
+        public static final BoundPool EMPTY = new BoundPool(new Supplier[0], new int[0], 0, Integer.MIN_VALUE);
 
         private final Supplier<PetAction>[] factories;
         private final int[] cumulativeWeights;
         private final int totalWeight;
+        private final int maxPriority;
 
-        private BoundPool(Supplier<PetAction>[] factories, int[] cumulativeWeights, int totalWeight) {
+        private BoundPool(Supplier<PetAction>[] factories, int[] cumulativeWeights, int totalWeight, int maxPriority) {
             this.factories = factories;
             this.cumulativeWeights = cumulativeWeights;
             this.totalWeight = totalWeight;
+            this.maxPriority = maxPriority;
         }
 
         public boolean isEmpty() {
             return factories.length == 0;
+        }
+
+        public int maxPriority() {
+            return maxPriority;
         }
 
         public @Nullable PetAction createRandom() {

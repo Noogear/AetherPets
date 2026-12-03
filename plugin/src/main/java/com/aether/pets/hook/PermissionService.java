@@ -42,15 +42,35 @@ public final class PermissionService {
     }
 
     public String backendDescription() {
+        return backendDescription(null);
+    }
+
+    public String backendDescription(@Nullable com.aether.config.paper.MessageBundle messages) {
+        return backendDescription(messages, null);
+    }
+
+    public String backendDescription(@Nullable com.aether.config.paper.MessageBundle messages, @Nullable java.util.Locale locale) {
         MainConfig.PermissionSettings settings = settingsSupplier.get();
         if (isLuckPermsActive()) {
+            if (messages != null) {
+                String k = settings.cacheUnlockedPets() ? "debug.backend-lp-cached" : "debug.backend-lp-direct";
+                String v = messages.raw(locale, k);
+                if (!v.isEmpty()) return v;
+            }
             return settings.cacheUnlockedPets()
-                ? "LuckPerms (CachedData + 事件失效缓存)"
+                ? "LuckPerms (CachedData + Event Cache)"
                 : "LuckPerms (CachedData)";
         }
+        if (messages != null) {
+            String k = settings.cacheUnlockedPets() ? "debug.backend-bukkit-cached" : "debug.backend-bukkit-direct";
+            String v = messages.raw(locale, k);
+            if (!v.isEmpty()) {
+                return v.replace("{ttl}", String.valueOf(settings.fallbackCacheTtlMs()));
+            }
+        }
         return settings.cacheUnlockedPets()
-            ? "Bukkit (TTL=" + settings.fallbackCacheTtlMs() + "ms 缓存)"
-            : "Bukkit (直连检查)";
+            ? "Bukkit (TTL=" + settings.fallbackCacheTtlMs() + "ms Cache)"
+            : "Bukkit (Direct)";
     }
 
     public boolean hasPermission(@Nullable CommandSender sender, @Nullable String permission) {

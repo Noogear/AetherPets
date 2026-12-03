@@ -88,8 +88,15 @@ public final class PetMenuGui {
             Player viewer = ctx.player();
             runtime.petManagerImpl().switchPet(viewer, petId).thenAccept(ok -> {
                 if (ok) {
+                    var defOpt = runtime.petManagerImpl().getDefinition(petId);
+                    String rawDisplay = defOpt.map(PetDefinition::displayName).orElse(petId);
                     runtime.scheduler().runForEntity(viewer, () -> {
-                        runtime.messageService().send(viewer, "pet.switched", MessageBundle.unparsed("pet", petId));
+                        runtime.messageService().send(
+                            viewer,
+                            "pet.switched",
+                            MessageBundle.unparsed("pet", petId),
+                            MessageBundle.component("pet_name", runtime.messageService().deserialize(rawDisplay))
+                        );
                         markViewerDirty(viewer.getUniqueId());
                     }, null);
                 }
@@ -134,6 +141,10 @@ public final class PetMenuGui {
 
         Function<ActionContext, ActionResult> toggleNickname = ctx -> {
             Player viewer = ctx.player();
+            if (!runtime.permissionService().hasPermission(viewer, "aetherpets.nametag")) {
+                runtime.messageService().send(viewer, "common.no-permission");
+                return ActionResult.FAIL;
+            }
             boolean vis = runtime.petManagerImpl().getUserData(viewer.getUniqueId())
                 .map(UserPetData::nicknameVisible).orElse(false);
             runtime.petManagerImpl().setNicknameVisible(viewer, !vis);
@@ -164,7 +175,7 @@ public final class PetMenuGui {
                 boolean random = data != null && data.randomOnRespawn();
                 boolean nickVisible = data != null && data.nicknameVisible();
                 String nickname = (data != null && data.nickname() != null && !data.nickname().isBlank())
-                    ? data.nickname()
+                    ? net.kyori.adventure.text.minimessage.MiniMessage.miniMessage().escapeTags(data.nickname())
                     : messages.raw(locale, "status.none");
 
                 vars.var("pet.enabled", enabled)
@@ -187,7 +198,7 @@ public final class PetMenuGui {
             .orElse("");
         runtime.menuHost().openTextInput(
             viewer,
-            true,
+            runtime.pluginConfig().settings().preferDialog(),
             messages.render(locale, "ui.prompt.rename-title"),
             messages.render(locale, "pet.prompt-rename"),
             current != null ? current : "",
@@ -201,14 +212,9 @@ public final class PetMenuGui {
                     messages.send(viewer, "pet.rename-cancelled");
                     return;
                 }
-                int maxLen = runtime.pluginConfig().settings().maxNicknameLength();
-                if (trimmed.length() > maxLen) {
-                    messages.send(viewer, "pet.rename-too-long", MessageBundle.unparsed("max", String.valueOf(maxLen)));
-                    return;
+                if (runtime.petManagerImpl().tryApplyNickname(viewer, trimmed)) {
+                    markViewerDirty(viewer.getUniqueId());
                 }
-                runtime.petManagerImpl().setNickname(viewer, trimmed);
-                messages.send(viewer, "pet.renamed", MessageBundle.unparsed("nickname", trimmed));
-                markViewerDirty(viewer.getUniqueId());
             }
         );
     }

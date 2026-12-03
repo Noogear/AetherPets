@@ -2,13 +2,24 @@
 # AetherPets 主配置文件
 # 适配 Paper & Folia 1.21.4+ 的纯 PacketEvents 高性能浮空宠物插件
 # ==============================================================================
-config-version: 2
+config-version: 3
 
 locale: "zh_CN"
 
+# 主命令名、别名与描述配置（修改主命令或别名后需重启服务器生效）
+commands:
+  primary: "aetherpets"
+  aliases:
+    - "pet"
+    - "pets"
+    - "ap"
+    - "apets"
+  description: "AetherPets management command"
+
 database:
-  # 存储后端类型: YAML / SQLITE / MYSQL / MARIADB
+  # 存储后端类型: YAML / SQLITE / MYSQL / MARIADB / POSTGRESQL
   type: YAML
+  file: "data/storage.db"
   host: "127.0.0.1"
   port: 3306
   database: "aetherpets"
@@ -24,15 +35,45 @@ database:
 settings:
   # 新玩家首次进服默认选中的宠物模板 ID
   default-pet: "allay"
+  # 新玩家首次进服是否默认开启宠物显示
+  default-enabled: true
+  # 新玩家首次进服是否默认显示宠物头顶名牌
+  default-nickname-visible: false
+  # 玩家修改宠物昵称后是否自动开启名牌显示
+  auto-show-nametag-on-rename: true
+  # 是否在支持 Paper Dialog 的版本优先使用原生输入弹窗（关闭则使用聊天栏输入）
+  prefer-dialog: true
+  # 主人死亡时是否立即收回宠物
+  despawn-on-death: true
   # 宠物模板未单独指定 scale 时的全局默认缩放倍率
   default-scale: 0.65
   # 宠物模板未单独指定高度偏移时的默认 Y 轴额外偏移
   default-height-offset: 0.0
-  # 宠物自定义昵称最大字符长度（防止超长文本）
-  max-nickname-length: 32
-  # 禁止宠物出现的世界名称列表（忽略大小写）
+  # 世界过滤模式: BLACK_LIST（禁用列表）/ WHITE_LIST（仅允许白名单世界）
+  world-filter-mode: BLACK_LIST
+  # 禁止宠物出现的世界名称列表（忽略大小写；BLACK_LIST 模式生效）
   world-blacklist:
     - blacklisted_world
+  # 仅允许宠物出现的世界名称列表（忽略大小写；WHITE_LIST 模式生效）
+  world-whitelist: []
+
+# 自动隐藏策略配置
+visibility:
+  hide-when-invisible: true
+  hide-when-vanished: true
+  hide-in-combat: false
+  combat-hide-seconds: 10
+  hidden-gamemodes:
+    - SPECTATOR
+
+# 宠物自定义昵称长度、字符集、违禁词、冷却与富文本配置
+nickname:
+  min-length: 1
+  max-length: 32
+  allowed-pattern: ""
+  blocked-words: []
+  cooldown-seconds: 0
+  allow-mini-message: false
 
 movement:
   # 跟随模式:
@@ -58,6 +99,10 @@ movement:
   avoidance-strength: 16.0
   # 与主人距离超过该值时触发安全螺旋瞬移（格）
   teleport-distance: 24.0
+  # 主人停止移动多久后判定为静止状态（tick，默认 20）
+  idle-delay-ticks: 20
+  # COMFORT_HOVER 模式下宠物与主人之间保持的最小个人空间半径（格）
+  personal-radius: 0.85
 
 performance:
   # 统一可见距离（单位：方块；玩家进入该范围内才通过发包生成宠物）
@@ -94,6 +139,17 @@ interaction:
   equip-mode: COSMETIC
   # 是否要求潜行（Shift+右键）携带物品时才为宠物换装（避免普通手持物品右键抚摸时误换装）
   equip-require-sneak: true
+  # 宠物穿戴装备风控过滤与卸装工具配置
+  equip-filter:
+    filter-mode: BLACK_LIST
+    materials: []
+    block-named-items: false
+    block-enchanted-items: false
+    block-custom-items: false
+    unequip-material: "SHEARS"
+    allow-custom-hats: true
+  equip-sound: "item.armor.equip_generic;0.75;1.15"
+  unequip-sound: "entity.sheep.shear;0.7;1.2"
 
 permissions:
   # 是否优先接入 LuckPerms CachedPermissionData 进行 O(1) 内存权限查询（未安装时自动回退 Bukkit）
@@ -103,9 +159,16 @@ permissions:
   # 回退 Bukkit 模式下的解锁列表短效缓存过期时间（毫秒；LuckPerms 模式下由事件实时自动失效）
   fallback-cache-ttl-ms: 5000
 
+# 第三方钩子开关配置
+hooks:
+  skins-restorer-enabled: true
+  placeholder-api-enabled: true
+
 nametag:
-  # 宠物头顶名牌格式（支持 MiniMessage 与 {nickname} 占位符）
+  # 宠物头顶名牌格式（支持 MiniMessage 与 {nickname} / {owner} / {pet} / {pet_id} 占位符）
   format: "<gradient:#7dd3fc:#c084fc>{nickname}</gradient>"
+  # 未设置自定义昵称时是否同样套用 format 模板渲染宠物默认名称
+  apply-format-without-nickname: true
   # 朝向模式: FIXED / VERTICAL / HORIZONTAL / CENTER
   billboard: VERTICAL
   line-width: 200
@@ -114,7 +177,43 @@ nametag:
   text-opacity: -1
   shadow: true
   see-through: false
+  min-scale: 0.5
   scale-bonus: 0.25
   y-offset: 0.25
   marker-y-offset: 0.65
+
+# Display 展示实体与盔甲架默认渲染参数
+visual:
+  item-display-transform: "FIXED"
+  display-interpolation-duration: 2
+  particle-speed: 0.02
+  armor-stand-poses:
+    standing:
+      head: { x: 0.0, y: 0.0, z: 0.0 }
+      body: { x: 0.0, y: 0.0, z: 0.0 }
+      left-arm: { x: -10.0, y: 0.0, z: -10.0 }
+      right-arm: { x: -15.0, y: 0.0, z: 10.0 }
+      left-leg: { x: -1.0, y: 0.0, z: -1.0 }
+      right-leg: { x: 1.0, y: 0.0, z: 1.0 }
+    sitting:
+      head: { x: 5.0, y: 0.0, z: 0.0 }
+      body: { x: 0.0, y: 0.0, z: 0.0 }
+      left-arm: { x: -45.0, y: 0.0, z: -10.0 }
+      right-arm: { x: -45.0, y: 0.0, z: 10.0 }
+      left-leg: { x: -80.0, y: -12.0, z: 0.0 }
+      right-leg: { x: -80.0, y: 12.0, z: 0.0 }
+    crouching:
+      head: { x: 18.0, y: 0.0, z: 0.0 }
+      body: { x: 15.0, y: 0.0, z: 0.0 }
+      left-arm: { x: -45.0, y: 0.0, z: -10.0 }
+      right-arm: { x: -45.0, y: 0.0, z: 10.0 }
+      left-leg: { x: -80.0, y: -12.0, z: 0.0 }
+      right-leg: { x: -80.0, y: 12.0, z: 0.0 }
+    sleeping:
+      head: { x: 75.0, y: 0.0, z: 0.0 }
+      body: { x: 80.0, y: 0.0, z: 0.0 }
+      left-arm: { x: 65.0, y: 0.0, z: -5.0 }
+      right-arm: { x: 65.0, y: 0.0, z: 5.0 }
+      left-leg: { x: 75.0, y: 0.0, z: -2.0 }
+      right-leg: { x: 75.0, y: 0.0, z: 2.0 }
 

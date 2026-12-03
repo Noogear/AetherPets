@@ -1,6 +1,6 @@
 package com.aether.pets;
 
-import com.aether.config.common.DatabaseConfigSection;
+import com.aether.database.DatabaseConfig;
 
 import com.aether.config.core.ConfigManager;
 import com.aether.config.core.ResourceProvider;
@@ -29,7 +29,7 @@ import com.aether.packet.PacketDispatcher;
 import com.aether.pets.packet.VirtualEntityGroup;
 import com.aether.pets.reaction.OwnerGestureDetector;
 import com.aether.pets.reaction.OwnerReactionController;
-import com.aether.runtime.executor.BackgroundIoExecutor;
+import com.aether.loop.BackgroundIoExecutor;
 import com.aether.pets.runtime.OwnerStateBuffer;
 import com.aether.hook.skin.SkinService;
 import com.aether.hook.skin.SkinsRestorerBridge;
@@ -94,7 +94,7 @@ class FeatureExpansionTest {
         assertTrue(EntityCapabilities.resolveTargetSlot(EntityTypes.BEE, Material.DIAMOND_SWORD).isEmpty());
 
         BackgroundIoExecutor io = new BackgroundIoExecutor("AetherPets-IO");
-        DatabaseConfigSection settings = DatabaseConfigSection.defaults("aetherpets", "SQLITE", "data/pets-test.db", 4);
+        DatabaseConfig settings = DatabaseConfig.defaults("aetherpets", "SQLITE", "data/pets-test.db", 4);
         SqlUserStorage storage = new SqlUserStorage(tempDir.toFile(), settings, io);
         try {
             storage.init().join();

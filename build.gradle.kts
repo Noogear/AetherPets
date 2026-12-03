@@ -14,6 +14,7 @@ allprojects {
         maven("https://repo.papermc.io/repository/maven-public/")
         maven("https://repo.codemc.io/repository/maven-releases/")
         maven("https://repo.momirealms.net/snapshots")
+        maven("https://repo.extendedclip.com/releases/")
         mavenLocal {
             content {
                 includeGroup("com.aether")

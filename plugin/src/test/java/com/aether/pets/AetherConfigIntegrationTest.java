@@ -27,7 +27,7 @@ class AetherConfigIntegrationTest {
         TestPacketEventsBootstrap.ensureLoaded();
         ConfigManager cm = PluginConfig.createConfigManager();
 
-        MessageBundle messages = MessageBundle.loadDefault(cm, tempDir, CLASSPATH_RESOURCES, null);
+        MessageBundle messages = MessageBundle.loadDefault(cm, tempDir, CLASSPATH_RESOURCES, "zh_CN", "lang/zh_CN.yml", "lang/en_US.yml");
         assertTrue(Files.exists(tempDir.resolve("lang/zh_CN.yml")));
         assertFalse(messages.diagnostics().hasErrors());
 

@@ -47,6 +47,7 @@ interaction:
   feed:
     enabled: true
     cooldown-ms: 1000
+    consume-item: false
     actions:
       - 'feed_happy:4'
       - 'celebrate:1'
@@ -66,6 +67,16 @@ interaction:
       - WHEAT
       - SUGAR
       - CAKE
+  left-click:
+    enabled: false
+    cooldown-ms: 1000
+    actions:
+      - 'wave_hello'
+  shift-left-click:
+    enabled: false
+    cooldown-ms: 1000
+    actions:
+      - 'celebrate'
 
 # 4. 主人姿态 / 脉冲 / 头动识别反应触发（全部已开启，按需微调冷却或权重）
 reactions:

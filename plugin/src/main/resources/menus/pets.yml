@@ -1,4 +1,11 @@
-# 浮空宠物选择与管理菜单
+# 浮空宠物选择菜单
+# 数据源: pets:unlocked (条目图标自动使用宠物配置的显示物品)
+# 菜单占位符: {pet.enabled}, {pet.enabled_status}, {pet.random}, {pet.random_status},
+#             {pet.nickname}, {pet.nickname_visible}, {pet.nickname_status}
+# 条目占位符: {pet.id}, {pet.name}, {pet.selected}
+# 分页占位符: {page.current}, {page.total}, {page.has_prev}, {page.has_next}
+# 动作: call: pet:switch / call: pet:toggle_random / call: pet:toggle_enabled /
+#       call: pet:rename / call: pet:toggle_nickname / page: prev / page: next / close
 title: '<lang:ui.pets.title>'
 title-update: 0
 options:
@@ -10,12 +17,12 @@ events:
   close:
   - 'sound: minecraft:block.chest.close'
 layout:
-- '`#########`'
-- '`#.......#`'
-- '`#.......#`'
-- '`#.......#`'
-- '`#.......#`'
-- '`<#R#E#N#>`'
+- '#########'
+- '#.......#'
+- '#.......#'
+- '#.......#'
+- '#.......#'
+- '<#R#E#N#>'
 icons:
   '#':
     display:
@@ -33,10 +40,6 @@ icons:
         lore:
         - '<lang:ui.pets.entry-selected-lore>'
         glow: true
-      actions:
-        all:
-        - 'sound: minecraft:ui.button.click'
-        - 'call: pet:switch'
     display:
       name: '<lang:ui.pets.entry-available-name>'
       lore:
@@ -84,13 +87,7 @@ icons:
     - condition: '{pet.random} == true'
       display:
         material: ENDER_EYE
-        name: '<lang:ui.pets.random-name>'
-        lore:
-        - '<lang:ui.pets.random-lore>'
-      actions:
-        all:
-        - 'sound: minecraft:ui.button.click'
-        - 'call: pet:toggle_random'
+        glow: true
     display:
       material: ENDER_PEARL
       name: '<lang:ui.pets.random-name>'
@@ -105,13 +102,7 @@ icons:
     - condition: '{pet.enabled} == true'
       display:
         material: LIME_DYE
-        name: '<lang:ui.pets.enable-name>'
-        lore:
-        - '<lang:ui.pets.enable-lore>'
-      actions:
-        all:
-        - 'sound: minecraft:ui.button.click'
-        - 'call: pet:toggle_enabled'
+        glow: true
     display:
       material: GRAY_DYE
       name: '<lang:ui.pets.enable-name>'

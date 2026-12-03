@@ -10,13 +10,14 @@ import com.aether.pets.api.pet.PetDefinition;
 import com.aether.pets.appearance.AppearanceRegistryImpl;
 import com.aether.pets.appearance.EntityCapabilities;
 import com.aether.config.paper.MessageBundle;
+import com.aether.config.paper.PaperDiagnostics;
 import com.aether.pets.gui.PetMenuGui;
 import com.aether.pets.interaction.DefaultInteractionHandlers;
 import com.aether.packet.PacketInteractionRouter;
 import com.aether.pets.hook.PermissionService;
 import com.aether.pets.pet.PetManagerImpl;
 import com.aether.pets.runtime.AetherPetsRuntime;
-import com.aether.runtime.loop.ShardedEventLoopGroup;
+import com.aether.loop.ShardedEventLoopGroup;
 import com.aether.runtime.scheduler.AetherScheduler;
 import com.aether.packet.SpatialViewerTracker;
 import com.github.retrooper.packetevents.protocol.entity.type.EntityType;
@@ -60,7 +61,8 @@ public final class AetherPetsCommand {
     }
 
     public void register(AetherCommandRegistrar registrar) {
-        LiteralArgumentBuilder<CommandSourceStack> root = Commands.literal("aetherpets")
+        var cmdCfg = runtime.pluginConfig().commands();
+        LiteralArgumentBuilder<CommandSourceStack> root = Commands.literal(cmdCfg.primary())
             .requires(CommandHelpers.permission(permissions::hasPermission, "aetherpets.use"))
             .executes(ctx -> openMenu(ctx.getSource().getSender()))
             .then(Commands.literal("menu")
@@ -98,6 +100,7 @@ public final class AetherPetsCommand {
                         StringArgumentType.getString(ctx, "name")
                     ))))
             .then(Commands.literal("nametag")
+                .requires(src -> permissions.hasPermission(src.getSender(), "aetherpets.nametag"))
                 .then(Commands.literal("on").executes(ctx -> handleNametag(ctx.getSource().getSender(), true)))
                 .then(Commands.literal("off").executes(ctx -> handleNametag(ctx.getSource().getSender(), false)))
                 .then(Commands.literal("toggle").executes(ctx -> handleNametag(ctx.getSource().getSender(), null))))
@@ -107,6 +110,8 @@ public final class AetherPetsCommand {
                 .then(Commands.literal("off").executes(ctx -> handleRandom(ctx.getSource().getSender(), false)))
                 .then(Commands.literal("toggle").executes(ctx -> handleRandom(ctx.getSource().getSender(), null))))
             .then(Commands.literal("action")
+                .requires(src -> permissions.hasPermission(src.getSender(), "aetherpets.action")
+                    || permissions.hasPermission(src.getSender(), "aetherpets.action.test"))
                 .then(Commands.literal("stop")
                     .executes(ctx -> handleAction(ctx.getSource().getSender(), "stop")))
                 .then(Commands.literal("restore")
@@ -146,6 +151,7 @@ public final class AetherPetsCommand {
                         StringArgumentType.getString(ctx, "id")
                     ))))
             .then(Commands.literal("equip")
+                .requires(src -> permissions.hasPermission(src.getSender(), "aetherpets.equip"))
                 .then(Commands.literal("clear")
                     .executes(ctx -> handleEquipClear(ctx.getSource().getSender()))))
             .then(Commands.literal("list")
@@ -180,8 +186,8 @@ public final class AetherPetsCommand {
 
         registrar.register(
             root,
-            "AetherPets 主命令与管理指令",
-            List.of("pet", "pets", "ap", "apets")
+            cmdCfg.description(),
+            cmdCfg.aliases()
         );
     }
 
@@ -335,14 +341,19 @@ public final class AetherPetsCommand {
             return Command.SINGLE_SUCCESS;
         }
         String worldName = player.getWorld().getName();
-        if (petManager.pluginConfig().settings().normalizedBlacklist().contains(worldName.toLowerCase(Locale.ROOT))) {
+        if (!petManager.pluginConfig().settings().isWorldAllowed(worldName)) {
             messages.send(sender, "pet.world-blacklisted", MessageBundle.unparsed("world", worldName));
             return Command.SINGLE_SUCCESS;
         }
         petManager.switchPet(player, def.id()).thenAccept(ok -> {
             if (ok) {
                 scheduler.runForEntity(player, () ->
-                    messages.send(player, "pet.switched", MessageBundle.unparsed("pet", def.id())), null);
+                    messages.send(
+                        player,
+                        "pet.switched",
+                        MessageBundle.unparsed("pet", def.id()),
+                        MessageBundle.component("pet_name", messages.deserialize(def.displayName()))
+                    ), null);
             }
         });
         return Command.SINGLE_SUCCESS;
@@ -365,13 +376,7 @@ public final class AetherPetsCommand {
             messages.send(sender, "common.player-only");
             return Command.SINGLE_SUCCESS;
         }
-        int maxLen = petManager.pluginConfig().settings().maxNicknameLength();
-        if (nickname.length() > maxLen) {
-            messages.send(sender, "pet.rename-too-long", MessageBundle.unparsed("max", String.valueOf(maxLen)));
-            return Command.SINGLE_SUCCESS;
-        }
-        petManager.setNickname(player, nickname);
-        messages.send(player, "pet.renamed", MessageBundle.unparsed("nickname", nickname));
+        petManager.tryApplyNickname(player, nickname);
         return Command.SINGLE_SUCCESS;
     }
 
@@ -451,21 +456,25 @@ public final class AetherPetsCommand {
             return Command.SINGLE_SUCCESS;
         }
 
+        Locale locale = senderLocale(sender);
         ActionRegistryImpl.EntityActionProfile profile = impl.describeForEntity(targetType);
         String entityKey = targetType.getName().getKey();
+        String primaryCmd = runtime.pluginConfig().commands().primary();
 
         messages.send(
             sender,
             "action.list-header",
             MessageBundle.unparsed("entity", entityKey),
-            MessageBundle.unparsed("archetype", profile.archetype().name())
+            MessageBundle.unparsed("archetype", localizeArchetype(locale, profile.archetype()))
         );
 
-        String specialLink = clickableAction(profile.specialActionId(), "招牌专属动作 (special)", "<gold>");
-        sendActionListLine(sender, "招牌入口 (<yellow>special</yellow>)", specialLink);
+        String specialLink = clickableAction(primaryCmd, profile.specialActionId(),
+            messages.raw(locale, "action.list-tooltip-special"), "<gold>");
+        sendActionListLine(sender, messages.raw(locale, "action.list-label-special"), specialLink);
 
         if (!profile.exclusiveActions().isEmpty()) {
-            sendActionListLine(sender, "物种专属动作", formatMetaLinks(profile.exclusiveActions(), "<aqua>"));
+            sendActionListLine(sender, messages.raw(locale, "action.list-label-exclusive"),
+                formatMetaLinks(locale, primaryCmd, profile.exclusiveActions(), "<aqua>"));
         }
 
         List<ActionRegistryImpl.ActionMeta> idle = new ArrayList<>();
@@ -477,12 +486,16 @@ public final class AetherPetsCommand {
             }
         }
         if (!idle.isEmpty()) {
-            sendActionListLine(sender, "通用待机动作", formatMetaLinks(idle, "<green>"));
+            sendActionListLine(sender, messages.raw(locale, "action.list-label-idle"),
+                formatMetaLinks(locale, primaryCmd, idle, "<green>"));
         }
         if (!general.isEmpty()) {
-            sendActionListLine(sender, "通用互动/外观/战斗", formatMetaLinks(general, "<white>"));
+            sendActionListLine(sender, messages.raw(locale, "action.list-label-general"),
+                formatMetaLinks(locale, primaryCmd, general, "<white>"));
         }
 
+        String reactTooltipTpl = messages.raw(locale, "action.list-tooltip-reaction");
+        String routeTooltipTpl = messages.raw(locale, "action.list-tooltip-route");
         StringBuilder reactSb = new StringBuilder();
         boolean first = true;
         for (Map.Entry<String, String> entry : profile.reactionRoutes().entrySet()) {
@@ -492,16 +505,18 @@ public final class AetherPetsCommand {
             first = false;
             String key = entry.getKey();
             String mapped = entry.getValue();
-            String tooltip = mapped.equals(key) ? "点击试播联动动作 " + key : "多态路由至 -> " + mapped;
+            String tooltip = mapped.equals(key)
+                ? reactTooltipTpl.replace("{action}", key)
+                : routeTooltipTpl.replace("{target}", mapped);
             reactSb.append("<hover:show_text:'<gray>").append(tooltip).append("</gray>'>")
-                .append("<click:run_command:'/apets action ").append(key).append("'>")
+                .append("<click:run_command:'/").append(primaryCmd).append(" action ").append(key).append("'>")
                 .append("<light_purple>").append(key).append("</light_purple>")
                 .append("</click></hover>");
             if (!mapped.equals(key)) {
                 reactSb.append("<dark_gray>(").append(mapped).append(")</dark_gray>");
             }
         }
-        sendActionListLine(sender, "主人姿态联动", reactSb.toString());
+        sendActionListLine(sender, messages.raw(locale, "action.list-label-reactions"), reactSb.toString());
         messages.send(sender, "action.list-footer");
         return Command.SINGLE_SUCCESS;
     }
@@ -515,21 +530,27 @@ public final class AetherPetsCommand {
         );
     }
 
-    private static String formatMetaLinks(List<ActionRegistryImpl.ActionMeta> metas, String colorTag) {
+    private String formatMetaLinks(
+        @Nullable Locale locale,
+        String primaryCmd,
+        List<ActionRegistryImpl.ActionMeta> metas,
+        String colorTag
+    ) {
+        String clickTpl = messages.raw(locale, "action.list-tooltip-click-play");
         StringBuilder sb = new StringBuilder();
         for (int i = 0; i < metas.size(); i++) {
             if (i > 0) {
                 sb.append("<dark_gray>, </dark_gray>");
             }
             var meta = metas.get(i);
-            String desc = meta.description().isEmpty() ? "点击试播动作 " + meta.id() : meta.description();
-            sb.append(clickableAction(meta.id(), desc, colorTag));
+            String desc = meta.description().isEmpty() ? clickTpl.replace("{action}", meta.id()) : meta.description();
+            sb.append(clickableAction(primaryCmd, meta.id(), desc, colorTag));
         }
         return sb.toString();
     }
 
-    private static String clickableAction(String id, String tooltip, String colorTag) {
-        return "<hover:show_text:'<gray>" + tooltip + "</gray>'><click:run_command:'/apets action "
+    private static String clickableAction(String primaryCmd, String id, String tooltip, String colorTag) {
+        return "<hover:show_text:'<gray>" + tooltip + "</gray>'><click:run_command:'/" + primaryCmd + " action "
             + id + "'>" + colorTag + id + "</click></hover>";
     }
 
@@ -570,7 +591,8 @@ public final class AetherPetsCommand {
                         player,
                         "action.test-started",
                         MessageBundle.unparsed("entity", key),
-                        MessageBundle.unparsed("action", actionOrAll)
+                        MessageBundle.unparsed("action", actionOrAll),
+                        MessageBundle.unparsed("command", runtime.pluginConfig().commands().primary())
                     );
                 }
             }, null);
@@ -626,25 +648,26 @@ public final class AetherPetsCommand {
             messages.send(sender, "pet.not-found", MessageBundle.unparsed("pet", petId));
             return Command.SINGLE_SUCCESS;
         }
+        Locale locale = senderLocale(sender);
         PetDefinition def = defOpt.get();
         messages.send(sender, "info.header", MessageBundle.unparsed("id", def.id()));
-        sendInfoLine(sender, "实体类型 (entity)", def.appearanceSpec().entityTypeName());
-        sendInfoLine(sender, "外观引擎 (type)", def.appearanceSpec().appearanceType());
+        sendInfoLine(sender, messages.raw(locale, "info.label-entity"), def.appearanceSpec().entityTypeName());
+        sendInfoLine(sender, messages.raw(locale, "info.label-type"), def.appearanceSpec().appearanceType());
         AppearanceRegistryImpl.resolveEntityTypeOptional(def.appearanceSpec().entityTypeName()).ifPresent(type -> {
-            sendInfoLine(sender, "体态原型 (archetype)", EntityCapabilities.archetype(type).name());
+            sendInfoLine(sender, messages.raw(locale, "info.label-archetype"), localizeArchetype(locale, EntityCapabilities.archetype(type)));
             if (actionRegistry instanceof ActionRegistryImpl impl) {
                 var profile = impl.describeForEntity(type);
-                sendInfoLine(sender, "招牌动作 (special)", profile.specialActionId());
+                sendInfoLine(sender, messages.raw(locale, "info.label-special"), profile.specialActionId());
                 if (!profile.exclusiveActions().isEmpty()) {
                     List<String> ids = profile.exclusiveActions().stream().map(ActionRegistryImpl.ActionMeta::id).toList();
-                    sendInfoLine(sender, "物种专属动作", String.join(", ", ids));
+                    sendInfoLine(sender, messages.raw(locale, "info.label-exclusive"), String.join(", ", ids));
                 }
             }
         });
-        sendInfoLine(sender, "缩放倍率 (scale)", String.valueOf(def.scale()));
-        sendInfoLine(sender, "权限节点 (permission)", def.permission() != null ? def.permission() : "-");
-        sendInfoLine(sender, "允许交互 (interact)", String.valueOf(def.interactable()));
-        sendInfoLine(sender, "待机动作 (idle)", def.idleActions().isEmpty() ? "-" : String.join(", ", def.idleActions()));
+        sendInfoLine(sender, messages.raw(locale, "info.label-scale"), String.valueOf(def.scale()));
+        sendInfoLine(sender, messages.raw(locale, "info.label-permission"), def.permission() != null ? def.permission() : "-");
+        sendInfoLine(sender, messages.raw(locale, "info.label-interact"), localizeBool(locale, def.interactable()));
+        sendInfoLine(sender, messages.raw(locale, "info.label-idle"), def.idleActions().isEmpty() ? "-" : String.join(", ", def.idleActions()));
         messages.send(sender, "info.footer");
         return Command.SINGLE_SUCCESS;
     }
@@ -675,7 +698,9 @@ public final class AetherPetsCommand {
                     ConfigDiagnostics combined = new ConfigDiagnostics();
                     combined.addAll(msgRes.diagnostics());
                     combined.addAll(cfgReport.diagnostics());
-                    CommandHelpers.reportDiagnostics(sender, combined);
+                    if (!combined.isEmpty()) {
+                        PaperDiagnostics.send(combined, sender, messages);
+                    }
                 }
                 if (!msgRes.success() || !cfgReport.success()) {
                     messages.send(sender, "common.reload-partial-failure");
@@ -704,7 +729,8 @@ public final class AetherPetsCommand {
             MessageBundle.unparsed("routed_entities", String.valueOf(interactionRouter.registeredEntityCount())),
             MessageBundle.unparsed("topology_version", String.valueOf(viewerTracker.grid().topologyVersion()))
         );
-        sendInfoLine(sender, "权限后端 (permission)", permissions.backendDescription());
+        Locale locale = senderLocale(sender);
+        sendInfoLine(sender, messages.raw(locale, "debug.label-permission"), permissions.backendDescription(messages, locale));
         messages.send(
             sender,
             "debug.runtime",
@@ -728,7 +754,7 @@ public final class AetherPetsCommand {
             petManager.getActivePet(player.getUniqueId()).ifPresent(pet -> {
                 String actionName = pet.actionMachine().getCurrentAction()
                     .map(a -> a.id())
-                    .orElse(messages.raw("status.none"));
+                    .orElse(messages.raw(locale, "status.none"));
                 messages.send(
                     sender,
                     "debug.pet-detail",
@@ -744,5 +770,30 @@ public final class AetherPetsCommand {
         }
         messages.send(sender, "debug.footer");
         return Command.SINGLE_SUCCESS;
+    }
+
+    private static @Nullable Locale senderLocale(CommandSender sender) {
+        return sender instanceof Player p ? p.locale() : null;
+    }
+
+    private String localizeArchetype(@Nullable Locale locale, EntityCapabilities.Archetype archetype) {
+        String key = "archetype." + archetype.name().toLowerCase(Locale.ROOT).replace('_', '-');
+        if (messages.hasKey(locale, key)) {
+            String raw = messages.raw(locale, key);
+            if (!raw.isEmpty()) {
+                return raw;
+            }
+        }
+        return archetype.name();
+    }
+
+    private String localizeBool(@Nullable Locale locale, boolean val) {
+        String key = val ? "status.enabled" : "status.disabled";
+        String raw = messages.raw(locale, key);
+        if (!raw.isEmpty()) {
+            return net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer.plainText()
+                .serialize(messages.deserialize(raw));
+        }
+        return String.valueOf(val);
     }
 }

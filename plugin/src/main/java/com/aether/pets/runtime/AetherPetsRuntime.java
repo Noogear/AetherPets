@@ -1,9 +1,8 @@
 package com.aether.pets.runtime;
 
-import com.aether.config.common.DatabaseConfigSection;
-
-import com.aether.runtime.executor.BackgroundIoExecutor;
-import com.aether.runtime.loop.ShardedEventLoopGroup;
+import com.aether.database.DatabaseConfig;
+import com.aether.loop.BackgroundIoExecutor;
+import com.aether.loop.ShardedEventLoopGroup;
 
 import com.aether.config.core.AetherDataLayout;
 import com.aether.config.core.ConfigManager;
@@ -38,6 +37,7 @@ import com.github.retrooper.packetevents.wrapper.play.client.WrapperPlayClientIn
 import com.aether.packet.EntityIdAllocator;
 import com.aether.packet.MetadataSchemaRegistry;
 import com.aether.packet.PacketDispatcher;
+import com.aether.hook.DeferredPluginHook;
 import com.aether.hook.permission.LuckPermsBridge;
 import com.aether.pets.hook.PermissionService;
 import com.aether.pets.pet.PetManagerImpl;
@@ -91,6 +91,8 @@ public final class AetherPetsRuntime implements AetherPetsAPI.Provider {
     private LuckPermsBridge luckPermsBridge;
     private PermissionService permissionService;
     private DeclarativeMenuHost menuHost;
+    private volatile @Nullable Runnable papiUnregister;
+    private volatile boolean skinsRestorerHooked;
 
     public AetherPetsRuntime(JavaPlugin plugin) {
         this.plugin = plugin;
@@ -99,11 +101,18 @@ public final class AetherPetsRuntime implements AetherPetsAPI.Provider {
 
     public boolean enable() {
         ConfigManager configManager = PluginConfig.createConfigManager();
-        this.messageService = MessageBundle.loadDefault(configManager, plugin.getDataFolder().toPath(), PaperDiagnostics.resourceProvider(plugin), null);
+        this.messageService = MessageBundle.loadDefault(
+            configManager,
+            plugin.getDataFolder().toPath(),
+            PaperDiagnostics.resourceProvider(plugin),
+            "zh_CN",
+            "lang/zh_CN.yml",
+            "lang/en_US.yml"
+        );
         PaperDiagnostics.flush(messageService.diagnostics(), logger);
 
         this.schemaRegistry = new MetadataSchemaRegistry();
-        this.pluginConfig = new PluginConfig(configManager, plugin, schemaRegistry);
+        this.pluginConfig = new PluginConfig(configManager, plugin, schemaRegistry, messageService);
         this.messageService.setDefaultLocale(java.util.Locale.forLanguageTag(
             AetherDataLayout.normalizeLocale(pluginConfig.main().locale()).replace('_', '-')
         ));
@@ -133,6 +142,8 @@ public final class AetherPetsRuntime implements AetherPetsAPI.Provider {
         this.eyeHeightRegistry.loadDefaults(plugin);
 
         this.appearanceRegistry = new AppearanceRegistryImpl(eyeHeightRegistry);
+        this.appearanceRegistry.setClientVersion(schemaRegistry.serverVersion().toClientVersion());
+        this.appearanceRegistry.setVisualSettingsSupplier(() -> pluginConfig.visual());
         this.actionRegistry = new ActionRegistryImpl();
         this.actionRegistry.applyCompiledCatalog(
             pluginConfig.actionCatalog().blueprints(),
@@ -171,34 +182,62 @@ public final class AetherPetsRuntime implements AetherPetsAPI.Provider {
         }
 
         this.petManager = new PetManagerImpl(this);
-        this.luckPermsBridge = pluginConfig.permissions().useLuckperms()
-            ? new LuckPermsBridge(
-                plugin,
-                plugin.getSLF4JLogger(),
-                uuid -> {
-                    if (permissionService != null) {
-                        permissionService.invalidate(uuid);
-                    }
+        this.luckPermsBridge = new LuckPermsBridge(
+            plugin,
+            plugin.getSLF4JLogger(),
+            uuid -> {
+                if (permissionService != null) {
+                    permissionService.invalidate(uuid);
                 }
-            )
-            : null;
+            }
+        );
         this.permissionService = new PermissionService(luckPermsBridge, () -> pluginConfig.permissions());
         this.interactionRouter.setOwnerPulseSink(
             (ownerUuid, bit) -> petManager.emitOwnerPulse(ownerUuid, OwnerStateBuffer.PULSE_SWING)
         );
-        this.skinsRestorerBridge.init(
-            plugin,
-            plugin.getSLF4JLogger(),
-            ownerUuid -> {
-                skinService.invalidatePlayer(ownerUuid);
-                petManager.refreshLiveSkin(ownerUuid);
-            }
-        );
+        refreshOptionalHooks();
 
         registerDefaultInteractionHandlers();
         this.eventLoops.startAll();
         this.petManager.startAutoSaveLoop();
         return true;
+    }
+
+    private void refreshOptionalHooks() {
+        var hooksCfg = pluginConfig.hooks();
+        if (hooksCfg.skinsRestorerEnabled() && !skinsRestorerHooked) {
+            this.skinsRestorerHooked = true;
+            this.skinsRestorerBridge.init(
+                plugin,
+                plugin.getSLF4JLogger(),
+                ownerUuid -> {
+                    skinService.invalidatePlayer(ownerUuid);
+                    petManager.refreshLiveSkin(ownerUuid);
+                }
+            );
+        }
+        if (hooksCfg.placeholderApiEnabled()) {
+            if (papiUnregister == null) {
+                DeferredPluginHook.whenEnabled(plugin, "PlaceholderAPI", () -> {
+                    if (plugin.isEnabled() && pluginConfig.hooks().placeholderApiEnabled() && papiUnregister == null) {
+                        this.papiUnregister = PapiBootstrap.register(this);
+                    }
+                });
+            }
+        } else {
+            unregisterPlaceholderHook();
+        }
+    }
+
+    private void unregisterPlaceholderHook() {
+        Runnable unreg = this.papiUnregister;
+        if (unreg != null) {
+            this.papiUnregister = null;
+            try {
+                unreg.run();
+            } catch (Throwable ignored) {
+            }
+        }
     }
 
     public void restoreOnlinePlayers() {
@@ -219,6 +258,7 @@ public final class AetherPetsRuntime implements AetherPetsAPI.Provider {
 
             skinService.clearCache();
             AetherPetsRuntime.ITEM_FACTORY.clearCache();
+            eyeHeightRegistry.loadDefaults(plugin);
             PluginConfig.ReloadReport cfgReport = pluginConfig.reload();
             messageService.setDefaultLocale(java.util.Locale.forLanguageTag(
                 AetherDataLayout.normalizeLocale(pluginConfig.main().locale()).replace('_', '-')
@@ -236,12 +276,15 @@ public final class AetherPetsRuntime implements AetherPetsAPI.Provider {
             }
             return new CombinedReloadResult(msgRes, cfgReport);
         }).thenApply(result -> {
+            scheduler.runGlobal(this::refreshOptionalHooks);
             petManager.applyPostReloadUpdates();
             return result;
         });
     }
 
     public void disable() {
+        DeferredPluginHook.detachAll(plugin);
+        unregisterPlaceholderHook();
         PetMenuGui.invalidateCache();
         if (permissionService != null) {
             permissionService.close();
@@ -287,9 +330,22 @@ public final class AetherPetsRuntime implements AetherPetsAPI.Provider {
             () -> pluginConfig.triggers(),
             actionRegistry
         ));
+        interactionRegistry.register(DefaultInteractionHandlers.ownerLeftClickHandler(
+            () -> pluginConfig.triggers(),
+            actionRegistry
+        ));
     }
 
-    private UserStorage createStorage(DatabaseConfigSection settings) {
+    /** Isolates optional PlaceholderAPI bytecode references from core runtime startup. */
+    private static final class PapiBootstrap {
+        static Runnable register(AetherPetsRuntime runtime) {
+            var hook = new com.aether.pets.hook.AetherPetsPlaceholderExpansion(runtime);
+            hook.register();
+            return hook::unregister;
+        }
+    }
+
+    private UserStorage createStorage(DatabaseConfig settings) {
         return switch (settings.normalizedType()) {
             case "SQLITE", "MYSQL", "MARIADB", "POSTGRESQL" ->
                 new SqlUserStorage(plugin.getDataFolder(), settings, ioExecutor);

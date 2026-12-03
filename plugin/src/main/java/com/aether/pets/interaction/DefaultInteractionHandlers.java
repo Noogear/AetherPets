@@ -1,7 +1,7 @@
 package com.aether.pets.interaction;
 
 import com.aether.common.cooldown.CooldownManager;
-import com.aether.common.item.InventorySerializer;
+import com.aether.item.InventorySerializer;
 import com.aether.pets.action.ActionRegistryImpl;
 import com.aether.pets.action.script.ActionTriggerConfig;
 import com.aether.pets.action.script.CompiledActionPool;
@@ -15,10 +15,10 @@ import com.aether.pets.appearance.EntityCapabilities;
 import com.aether.pets.config.MainConfig;
 import com.aether.config.paper.MessageBundle;
 import com.aether.pets.runtime.AetherPetsRuntime;
-import com.aether.runtime.inventory.InventoryDrops;
+import com.aether.item.InventoryDrops;
 import com.github.retrooper.packetevents.protocol.player.EquipmentSlot;
 import org.bukkit.Material;
-import org.bukkit.Sound;
+import com.aether.config.paper.SoundSpec;
 import org.bukkit.entity.Player;
 import org.bukkit.inventory.ItemStack;
 
@@ -62,23 +62,35 @@ public final class DefaultInteractionHandlers {
                 if (held == null || held.getType() == Material.AIR) {
                     return false;
                 }
+                if (!runtime.permissionService().hasPermission(owner, "aetherpets.equip")) {
+                    runtime.messageService().send(owner, "common.no-permission");
+                    return true;
+                }
 
-                if (held.getType() == Material.SHEARS) {
+                MainConfig.EquipFilterSettings filter = settings.equipFilter();
+                if (held.getType() == filter.resolvedUnequipMaterial()) {
                     if (!EntityCapabilities.supportsAnyEquipment(pet.appearance().entityType())) {
-                        return false;
+                        runtime.messageService().send(owner, "pet.equip-unsupported");
+                        return true;
                     }
                     clearEquippedItems(runtime, owner, pet, settings.equipMode());
-                    owner.playSound(owner.getLocation(), Sound.ENTITY_SHEEP_SHEAR, 0.7f, 1.2f);
+                    playConfiguredSound(runtime, owner, settings.unequipSound());
                     runtime.messageService().send(owner, "pet.equip-cleared");
                     return true;
                 }
 
                 Optional<EquipmentSlot> slotOpt = EntityCapabilities.resolveTargetSlot(
                     pet.appearance().entityType(),
-                    held.getType()
+                    held,
+                    filter.allowCustomHats()
                 );
                 if (slotOpt.isEmpty()) {
                     return false;
+                }
+
+                if (!isEquipItemAllowed(held, filter)) {
+                    runtime.messageService().send(owner, "pet.equip-blocked");
+                    return true;
                 }
 
                 EquipmentSlot slot = slotOpt.get();
@@ -109,16 +121,67 @@ public final class DefaultInteractionHandlers {
                 runtime.petManagerImpl().markUserDirty(owner.getUniqueId());
                 pet.setCustomEquipment(slot, equippedCopy);
 
-                owner.playSound(owner.getLocation(), Sound.ITEM_ARMOR_EQUIP_GENERIC, 0.75f, 1.15f);
+                playConfiguredSound(runtime, owner, settings.equipSound());
+                String localizedSlot = localizeSlot(runtime.messageService(), owner, slot);
+                net.kyori.adventure.text.Component itemComponent = (held.hasItemMeta()
+                    && held.getItemMeta().hasDisplayName()
+                    && held.getItemMeta().displayName() != null)
+                    ? held.getItemMeta().displayName()
+                    : net.kyori.adventure.text.Component.translatable(held);
                 runtime.messageService().send(
                     owner,
                     "pet.equipped",
-                    MessageBundle.unparsed("item", held.getType().name()),
-                    MessageBundle.unparsed("slot", slotKey)
+                    MessageBundle.component("item", itemComponent),
+                    MessageBundle.unparsed("slot", localizedSlot)
                 );
                 return true;
             }
         };
+    }
+
+    private static boolean isEquipItemAllowed(ItemStack item, MainConfig.EquipFilterSettings filter) {
+        if (!filter.isItemAllowed(item)) {
+            return false;
+        }
+        var meta = item.getItemMeta();
+        if (meta == null) {
+            return true;
+        }
+        if (filter.blockNamedItems() && meta.hasDisplayName()) {
+            return false;
+        }
+        if (filter.blockEnchantedItems() && meta.hasEnchants()) {
+            return false;
+        }
+        if (filter.blockCustomItems()) {
+            if (meta.hasItemModel() || !meta.getPersistentDataContainer().getKeys().isEmpty()) {
+                return false;
+            }
+            var cmd = meta.getCustomModelDataComponent();
+            if (!cmd.getFloats().isEmpty() || !cmd.getFlags().isEmpty()
+                || !cmd.getStrings().isEmpty() || !cmd.getColors().isEmpty()) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private static void playConfiguredSound(AetherPetsRuntime runtime, Player owner, SoundSpec spec) {
+        if (spec == null || spec.isSilent()) {
+            return;
+        }
+        var global = runtime.pluginConfig().triggers().global();
+        if (!global.soundEnabled() || global.soundVolumeScale() <= 0.0f) {
+            return;
+        }
+        SoundSpec scaled = SoundSpec.of(spec.key(), spec.source(), spec.volume() * global.soundVolumeScale(), spec.pitch());
+        scaled.playAt(owner, owner.getLocation());
+    }
+
+    private static String localizeSlot(MessageBundle messages, Player owner, EquipmentSlot slot) {
+        String key = "equipment.slot." + slot.name().toLowerCase(java.util.Locale.ROOT).replace('_', '-');
+        String localized = messages.raw(owner.locale(), key);
+        return localized.isEmpty() ? slot.name() : localized;
     }
 
     public static void clearEquippedItems(
@@ -196,6 +259,64 @@ public final class DefaultInteractionHandlers {
                     actionRegistry,
                     ctx.pet().appearance().entityType()
                 );
+                if (action != null && ctx.pet().playAction(action)) {
+                    if (settings.feedConsumeItem() && ctx.actor().getGameMode() != org.bukkit.GameMode.CREATIVE) {
+                        if (held.getAmount() > 1) {
+                            held.setAmount(held.getAmount() - 1);
+                        } else {
+                            ctx.actor().getInventory().setItemInMainHand(ItemStack.empty());
+                        }
+                    }
+                    return true;
+                }
+                return false;
+            }
+        };
+    }
+
+    public static PetInteractionHandler ownerLeftClickHandler(
+        Supplier<ActionTriggerConfig> triggersSupplier,
+        ActionRegistryImpl actionRegistry
+    ) {
+        CooldownManager cooldowns = new CooldownManager();
+        EntityBoundPoolCache leftPoolCache = new EntityBoundPoolCache();
+        EntityBoundPoolCache shiftLeftPoolCache = new EntityBoundPoolCache();
+        return new PetInteractionHandler() {
+            @Override
+            public int priority() {
+                return 180;
+            }
+
+            @Override
+            public boolean handle(InteractionContext ctx) {
+                if (!ctx.isOwner()) {
+                    return false;
+                }
+                ActionTriggerConfig triggers = triggersSupplier.get();
+                ActionTriggerConfig.InteractionTriggerSettings settings = triggers.interaction();
+                boolean sneakingClick = ctx.type() == InteractionType.SHIFT_LEFT_CLICK;
+                if (!sneakingClick && ctx.type() != InteractionType.LEFT_CLICK) {
+                    return false;
+                }
+                if (sneakingClick && !settings.shiftLeftClickEnabled()) {
+                    return false;
+                }
+                if (!sneakingClick && !settings.leftClickEnabled()) {
+                    return false;
+                }
+                String key = sneakingClick ? "shift_left_click" : "left_click";
+                long cd = sneakingClick ? settings.shiftLeftClickCooldownMs() : settings.leftClickCooldownMs();
+                if (cd > 0L && !cooldowns.tryAcquire(ctx.actor().getUniqueId(), key, cd)) {
+                    return true;
+                }
+                CompiledActionPool pool = sneakingClick ? settings.shiftLeftClickPool() : settings.leftClickPool();
+                EntityBoundPoolCache cache = sneakingClick ? shiftLeftPoolCache : leftPoolCache;
+                PetAction action = cache.pickRandom(
+                    triggers,
+                    pool,
+                    actionRegistry,
+                    ctx.pet().appearance().entityType()
+                );
                 return action != null && ctx.pet().playAction(action);
             }
         };
@@ -255,8 +376,8 @@ public final class DefaultInteractionHandlers {
                     || (ctx.type() != InteractionType.RIGHT_CLICK && ctx.type() != InteractionType.SHIFT_RIGHT_CLICK)) {
                     return false;
                 }
-                long cooldownMs = Math.max(200L, settings.nonOwnerCooldownMs());
-                if (!cooldowns.tryAcquire(ctx.actor().getUniqueId(), "shy", cooldownMs)) {
+                long cooldownMs = Math.max(0L, settings.nonOwnerCooldownMs());
+                if (cooldownMs > 0L && !cooldowns.tryAcquire(ctx.actor().getUniqueId(), "shy", cooldownMs)) {
                     return true;
                 }
                 PetAction action = shyPoolCache.pickRandom(

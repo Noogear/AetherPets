@@ -3,7 +3,9 @@ package com.aether.pets.action.script;
 import com.aether.config.diagnostic.ConfigDiagnostics;
 import com.aether.config.diagnostic.DiagnosticCategory;
 import com.aether.config.node.ConfigNode;
+import com.aether.config.paper.MessageBundle;
 import com.aether.config.view.ConfigSection;
+import com.aether.item.CustomItemRegistry;
 import com.aether.math.MathEngine;
 import com.aether.pets.action.KeyframeTrack;
 import com.aether.pets.action.NativeActions;
@@ -50,13 +52,23 @@ public final class ActionScriptCompiler {
         MetadataSchemaRegistry schema,
         ConfigDiagnostics diagnostics
     ) {
+        return compileAll(rawSections, global, schema, diagnostics, null);
+    }
+
+    public static Map<String, CompiledActionBlueprint> compileAll(
+        Map<String, ConfigSection> rawSections,
+        ActionTriggerConfig.GlobalSettings global,
+        MetadataSchemaRegistry schema,
+        ConfigDiagnostics diagnostics,
+        @Nullable MessageBundle messages
+    ) {
         if (rawSections.isEmpty()) {
             return Map.of();
         }
         Map<String, ConfigNode.MapNode> resolvedMaps = new LinkedHashMap<>(rawSections.size());
         Set<String> visiting = new HashSet<>();
         for (String id : rawSections.keySet()) {
-            resolveInheritance(id, rawSections, resolvedMaps, visiting, diagnostics);
+            resolveInheritance(id, rawSections, resolvedMaps, visiting, diagnostics, messages);
         }
 
         Map<String, CompiledActionBlueprint> result = new LinkedHashMap<>(resolvedMaps.size());
@@ -70,7 +82,7 @@ public final class ActionScriptCompiler {
                 diagnostics,
                 origin.codecs()
             );
-            compileSingle(id, mergedSec, global, schema, diagnostics).ifPresent(bp -> result.put(id, bp));
+            compileSingle(id, mergedSec, global, schema, diagnostics, messages).ifPresent(bp -> result.put(id, bp));
         }
         return Collections.unmodifiableMap(result);
     }
@@ -80,7 +92,8 @@ public final class ActionScriptCompiler {
         Map<String, ConfigSection> rawSections,
         Map<String, ConfigNode.MapNode> resolved,
         Set<String> visiting,
-        ConfigDiagnostics diagnostics
+        ConfigDiagnostics diagnostics,
+        @Nullable MessageBundle messages
     ) {
         ConfigNode.MapNode cached = resolved.get(id);
         if (cached != null) {
@@ -95,7 +108,8 @@ public final class ActionScriptCompiler {
                 DiagnosticCategory.SCHEMA,
                 sec.span(),
                 sec.fullPath("extends"),
-                "动作 '" + id + "' 存在循环继承（extends）。"
+                diag(messages, "diagnostics.action-circular-extends", "Action '{id}' has circular extends inheritance.")
+                    .replace("{id}", id)
             );
             return sec.node();
         }
@@ -104,13 +118,15 @@ public final class ActionScriptCompiler {
         String parentId = sec.getString("extends", null);
         if (parentId != null && !parentId.isBlank()) {
             String normalizedParent = parentId.trim().toLowerCase(Locale.ROOT);
-            ConfigNode.MapNode parentNode = resolveInheritance(normalizedParent, rawSections, resolved, visiting, diagnostics);
+            ConfigNode.MapNode parentNode = resolveInheritance(normalizedParent, rawSections, resolved, visiting, diagnostics, messages);
             if (parentNode == null) {
                 diagnostics.warn(
                     DiagnosticCategory.SCHEMA,
                     sec.span(),
                     sec.fullPath("extends"),
-                    "动作 '" + id + "' 继承的父动作 '" + parentId + "' 不存在，已忽略 extends。"
+                    diag(messages, "diagnostics.action-missing-parent", "Action '{id}' extends missing parent '{parent}'; extends ignored.")
+                        .replace("{id}", id)
+                        .replace("{parent}", parentId)
                 );
             } else {
                 node = mergeMapNodes(parentNode, node);
@@ -151,7 +167,8 @@ public final class ActionScriptCompiler {
         ConfigSection sec,
         ActionTriggerConfig.GlobalSettings global,
         MetadataSchemaRegistry schema,
-        ConfigDiagnostics diagnostics
+        ConfigDiagnostics diagnostics,
+        @Nullable MessageBundle messages
     ) {
         if (!sec.getBoolean("enabled", true)) {
             return Optional.empty();
@@ -180,14 +197,16 @@ public final class ActionScriptCompiler {
                     DiagnosticCategory.SCHEMA,
                     sec.span(),
                     sec.fullPath("entities"),
-                    "动作 '" + id + "' 指定了未知实体类型 '" + entName + "'，已跳过。"
+                    diag(messages, "diagnostics.action-unknown-entity", "Action '{id}' references unknown entity '{entity}', skipped.")
+                        .replace("{id}", id)
+                        .replace("{entity}", entName)
                 )
             );
         }
 
         String nativeKind = sec.getString("native", null);
         if (nativeKind != null && !nativeKind.isBlank()) {
-            Supplier<PetAction> nativeFactory = compileNativeFactory(id, nativeKind.trim(), sec, duration, global, schema, diagnostics);
+            Supplier<PetAction> nativeFactory = compileNativeFactory(id, nativeKind.trim(), sec, duration, global, schema, diagnostics, messages);
             if (nativeFactory == null) {
                 return Optional.empty();
             }
@@ -220,13 +239,14 @@ public final class ActionScriptCompiler {
                         DiagnosticCategory.TYPE,
                         tlSec.span(),
                         tlSec.fullPath(tickKey),
-                        "时间轴键 '" + tickKey + "' 必须是非负整数 tick。"
+                        diag(messages, "diagnostics.action-invalid-tick", "Timeline key '{tick}' must be a non-negative integer tick.")
+                            .replace("{tick}", tickKey)
                     );
                     continue;
                 }
                 List<String> lines = readStringOrList(tlSec, tickKey);
                 for (String line : lines) {
-                    ActionOp op = compileDslLine(id, line, tlSec.fullPath(tickKey), tlSec.span(), global, schema, diagnostics);
+                    ActionOp op = compileDslLine(id, line, tlSec.fullPath(tickKey), tlSec.span(), global, schema, diagnostics, messages);
                     if (op != null) {
                         keyframes.add(new ActionOp.KeyframeOp(tick, op));
                     }
@@ -244,7 +264,7 @@ public final class ActionScriptCompiler {
                 double orbitRadius = repSec.getDouble("orbit-radius", 0.0, 0.0, 8.0);
                 double orbitSpeed = repSec.getDouble("orbit-speed", 0.25, -10.0, 10.0);
                 for (String line : readStringOrList(repSec, "do")) {
-                    ActionOp op = compileDslLine(id, line, repSec.fullPath("do"), repSec.span(), global, schema, diagnostics);
+                    ActionOp op = compileDslLine(id, line, repSec.fullPath("do"), repSec.span(), global, schema, diagnostics, messages);
                     if (op != null) {
                         periodics.add(new ActionOp.PeriodicOp(every, from, to, phase, orbitRadius, orbitSpeed, op));
                     }
@@ -256,7 +276,7 @@ public final class ActionScriptCompiler {
         if (sec.isList("motion")) {
             int defaultEnd = duration > 0 ? duration : Integer.MAX_VALUE;
             for (ConfigSection mSec : sec.getSectionList("motion")) {
-                MotionSegment seg = compileMotionSegment(id, mSec, defaultEnd, diagnostics);
+                MotionSegment seg = compileMotionSegment(id, mSec, defaultEnd, diagnostics, messages);
                 if (seg != null) {
                     segments.add(seg);
                 }
@@ -287,7 +307,8 @@ public final class ActionScriptCompiler {
         int duration,
         ActionTriggerConfig.GlobalSettings global,
         MetadataSchemaRegistry schema,
-        ConfigDiagnostics diagnostics
+        ConfigDiagnostics diagnostics,
+        @Nullable MessageBundle messages
     ) {
         if ("curious_look".equalsIgnoreCase(nativeKind)) {
             int dur = duration > 0 ? duration : 60;
@@ -301,25 +322,31 @@ public final class ActionScriptCompiler {
             double lunge = sec.getDouble("lunge", 0.85, 0.2, 4.0);
             double ahead = sec.getDouble("lunge-ahead", 3.0, 1.0, 8.0);
             Sound sound = null;
-            if (global.soundEnabled()) {
+            float soundVol = 0.0f;
+            if (global.soundEnabled() && global.soundVolumeScale() > 0.0) {
                 String soundName = sec.getString("sound", "entity.player.attack.sweep");
-                sound = resolveSound(soundName, actionId, sec.fullPath("sound"), sec.span(), schema, diagnostics);
+                sound = resolveSound(soundName, actionId, sec.fullPath("sound"), sec.span(), schema, diagnostics, messages);
+                soundVol = (float) (0.8 * global.soundVolumeScale());
             }
             Particle<?> particle = null;
-            if (global.particleEnabled()) {
+            int particleCount = 0;
+            if (global.particleEnabled() && global.particleCountScale() > 0.0) {
                 String partName = sec.getString("particle", "sweep_attack");
-                ParticleType<?> pt = resolveParticleType(partName, actionId, sec.fullPath("particle"), sec.span(), diagnostics);
+                ParticleType<?> pt = resolveParticleType(partName, actionId, sec.fullPath("particle"), sec.span(), diagnostics, messages);
                 if (pt != null) {
                     particle = new Particle<>(pt);
+                    particleCount = Math.max(1, (int) Math.round(1.0 * global.particleCountScale()));
                 }
             }
-            return NativeActions.dashStrikeFactory(windup, strike, recover, lunge, ahead, sound, particle);
+            return NativeActions.dashStrikeFactory(windup, strike, recover, lunge, ahead, sound, soundVol, particle, particleCount);
         }
         diagnostics.error(
             DiagnosticCategory.SCHEMA,
             sec.span(),
             sec.fullPath("native"),
-            "动作 '" + actionId + "' 使用了未知原生类型 '" + nativeKind + "'。"
+            diag(messages, "diagnostics.action-unknown-native", "Action '{id}' uses unknown native kind '{native}'.")
+                .replace("{id}", actionId)
+                .replace("{native}", nativeKind)
         );
         return null;
     }
@@ -328,7 +355,8 @@ public final class ActionScriptCompiler {
         String actionId,
         ConfigSection mSec,
         int defaultEnd,
-        ConfigDiagnostics diagnostics
+        ConfigDiagnostics diagnostics,
+        @Nullable MessageBundle messages
     ) {
         String rawType = mSec.getString("type", "").trim().toLowerCase(Locale.ROOT);
         int from = mSec.getInt("from", 0, 0, 12000);
@@ -476,7 +504,7 @@ public final class ActionScriptCompiler {
                 0.0, 0.0, null, null, null, null, null, null, null
             );
             case "keyframes", "limb_keyframes" -> compileKeyframeMotion(
-                actionId, mSec, "limb_keyframes".equals(rawType), from, to, fadeIn, fadeOut, diagnostics
+                actionId, mSec, "limb_keyframes".equals(rawType), from, to, fadeIn, fadeOut, diagnostics, messages
             );
             case "display_gyro" -> {
                 double turns = mSec.getDouble("turns", 1.0, -20.0, 20.0);
@@ -488,13 +516,15 @@ public final class ActionScriptCompiler {
                     0.0, 0.0, 0.0, null, null, null, null, null, null, null
                 );
             }
-            case "expr" -> compileExprMotion(actionId, mSec, from, to, fadeIn, fadeOut, diagnostics);
+            case "expr" -> compileExprMotion(actionId, mSec, from, to, fadeIn, fadeOut, diagnostics, messages);
             default -> {
                 diagnostics.error(
                     DiagnosticCategory.SCHEMA,
                     mSec.span(),
                     mSec.fullPath("type"),
-                    "动作 '" + actionId + "' 中未知的运动轨道类型 '" + rawType + "'。"
+                    diag(messages, "diagnostics.action-unknown-motion", "Unknown motion track type '{type}' in action '{id}'.")
+                        .replace("{id}", actionId)
+                        .replace("{type}", rawType)
                 );
                 yield null;
             }
@@ -509,7 +539,8 @@ public final class ActionScriptCompiler {
         int to,
         int fadeIn,
         int fadeOut,
-        ConfigDiagnostics diagnostics
+        ConfigDiagnostics diagnostics,
+        @Nullable MessageBundle messages
     ) {
         ActionContext.Limb limb = null;
         if (limbTrack) {
@@ -521,7 +552,9 @@ public final class ActionScriptCompiler {
                     DiagnosticCategory.SCHEMA,
                     mSec.span(),
                     mSec.fullPath("limb"),
-                    "动作 '" + actionId + "' 中的盔甲架骨骼 '" + rawLimb + "' 无效。"
+                    diag(messages, "diagnostics.action-invalid-limb", "Invalid armor stand limb '{limb}' in action '{id}'.")
+                        .replace("{id}", actionId)
+                        .replace("{limb}", rawLimb)
                 );
                 return null;
             }
@@ -535,7 +568,9 @@ public final class ActionScriptCompiler {
                     DiagnosticCategory.TYPE,
                     mSec.span(),
                     mSec.fullPath("frames"),
-                    "动作 '" + actionId + "' 关键帧 '" + line + "' 期望格式为 'tick x y z'。"
+                    diag(messages, "diagnostics.action-keyframe-format", "Action '{id}' keyframe '{line}' expected format 'tick x y z'.")
+                        .replace("{id}", actionId)
+                        .replace("{line}", line)
                 );
                 continue;
             }
@@ -550,7 +585,9 @@ public final class ActionScriptCompiler {
                     DiagnosticCategory.TYPE,
                     mSec.span(),
                     mSec.fullPath("frames"),
-                    "动作 '" + actionId + "' 关键帧数字解析失败: " + line
+                    diag(messages, "diagnostics.action-keyframe-number", "Action '{id}' keyframe number parse failed: {line}")
+                        .replace("{id}", actionId)
+                        .replace("{line}", line)
                 );
             }
         }
@@ -575,7 +612,8 @@ public final class ActionScriptCompiler {
         int to,
         int fadeIn,
         int fadeOut,
-        ConfigDiagnostics diagnostics
+        ConfigDiagnostics diagnostics,
+        @Nullable MessageBundle messages
     ) {
         try {
             MathEngine.Expr3 right = compileSafeExpr(mSec, "right");
@@ -593,7 +631,9 @@ public final class ActionScriptCompiler {
                 DiagnosticCategory.SCHEMA,
                 mSec.span(),
                 mSec.fullPath("type"),
-                "动作 '" + actionId + "' 数学表达式编译失败: " + ex.getMessage()
+                diag(messages, "diagnostics.action-math-expr", "Action '{id}' math expression compilation failed: {error}")
+                    .replace("{id}", actionId)
+                    .replace("{error}", String.valueOf(ex.getMessage()))
             );
             return null;
         }
@@ -617,7 +657,8 @@ public final class ActionScriptCompiler {
         com.aether.config.node.SourceSpan span,
         ActionTriggerConfig.GlobalSettings global,
         MetadataSchemaRegistry schema,
-        ConfigDiagnostics diagnostics
+        ConfigDiagnostics diagnostics,
+        @Nullable MessageBundle messages
     ) {
         if (rawLine == null || rawLine.isBlank()) {
             return null;
@@ -630,10 +671,14 @@ public final class ActionScriptCompiler {
                     return null;
                 }
                 if (tokens.length < 2) {
-                    diagnostics.warn(DiagnosticCategory.SCHEMA, span, path, "sound 指令缺少音效名: " + rawLine);
+                    diagnostics.warn(
+                        DiagnosticCategory.SCHEMA, span, path,
+                        diag(messages, "diagnostics.action-sound-missing-name", "sound directive missing sound name: {line}")
+                            .replace("{line}", rawLine)
+                    );
                     return null;
                 }
-                Sound sound = resolveSound(tokens[1], actionId, path, span, schema, diagnostics);
+                Sound sound = resolveSound(tokens[1], actionId, path, span, schema, diagnostics, messages);
                 if (sound == null) {
                     return null;
                 }
@@ -646,10 +691,14 @@ public final class ActionScriptCompiler {
                     return null;
                 }
                 if (tokens.length < 2) {
-                    diagnostics.warn(DiagnosticCategory.SCHEMA, span, path, "particle 指令缺少粒子名: " + rawLine);
+                    diagnostics.warn(
+                        DiagnosticCategory.SCHEMA, span, path,
+                        diag(messages, "diagnostics.action-particle-missing-name", "particle directive missing particle name: {line}")
+                            .replace("{line}", rawLine)
+                    );
                     return null;
                 }
-                ParticleType<?> pt = resolveParticleType(tokens[1], actionId, path, span, diagnostics);
+                ParticleType<?> pt = resolveParticleType(tokens[1], actionId, path, span, diagnostics, messages);
                 if (pt == null) {
                     return null;
                 }
@@ -682,7 +731,12 @@ public final class ActionScriptCompiler {
                     EntityPose pose = EntityPose.valueOf(tokens[1].toUpperCase(Locale.ROOT));
                     return ActionOp.pose(pose);
                 } catch (IllegalArgumentException ex) {
-                    diagnostics.warn(DiagnosticCategory.TYPE, span, path, "动作 '" + actionId + "' 未知姿态: " + tokens[1]);
+                    diagnostics.warn(
+                        DiagnosticCategory.TYPE, span, path,
+                        diag(messages, "diagnostics.action-unknown-pose", "Action '{id}' unknown pose: {value}")
+                            .replace("{id}", actionId)
+                            .replace("{value}", tokens[1])
+                    );
                     return null;
                 }
             }
@@ -692,7 +746,12 @@ public final class ActionScriptCompiler {
                 }
                 NamedTraitRegistry.TraitBinding binding = NamedTraitRegistry.findTrait(tokens[1]);
                 if (binding == null) {
-                    diagnostics.warn(DiagnosticCategory.SCHEMA, span, path, "动作 '" + actionId + "' 未知语义 Trait: " + tokens[1]);
+                    diagnostics.warn(
+                        DiagnosticCategory.SCHEMA, span, path,
+                        diag(messages, "diagnostics.action-unknown-trait", "Action '{id}' unknown semantic trait: {value}")
+                            .replace("{id}", actionId)
+                            .replace("{value}", tokens[1])
+                    );
                     return null;
                 }
                 return ActionOp.trait(binding.trait(), binding.allowedEntities());
@@ -703,7 +762,12 @@ public final class ActionScriptCompiler {
                 }
                 NamedTraitRegistry.StatusBinding binding = NamedTraitRegistry.findStatus(tokens[1]);
                 if (binding == null) {
-                    diagnostics.warn(DiagnosticCategory.SCHEMA, span, path, "动作 '" + actionId + "' 未知实体状态: " + tokens[1]);
+                    diagnostics.warn(
+                        DiagnosticCategory.SCHEMA, span, path,
+                        diag(messages, "diagnostics.action-unknown-status", "Action '{id}' unknown entity status: {value}")
+                            .replace("{id}", actionId)
+                            .replace("{value}", tokens[1])
+                    );
                     return null;
                 }
                 return ActionOp.status(binding.statusId(), binding.allowedEntities());
@@ -716,7 +780,12 @@ public final class ActionScriptCompiler {
                     ActionContext.EntityAnimation anim = ActionContext.EntityAnimation.valueOf(tokens[1].toUpperCase(Locale.ROOT));
                     return ActionOp.animation(anim);
                 } catch (IllegalArgumentException ex) {
-                    diagnostics.warn(DiagnosticCategory.TYPE, span, path, "动作 '" + actionId + "' 未知实体动画: " + tokens[1]);
+                    diagnostics.warn(
+                        DiagnosticCategory.TYPE, span, path,
+                        diag(messages, "diagnostics.action-unknown-anim", "Action '{id}' unknown entity animation: {value}")
+                            .replace("{id}", actionId)
+                            .replace("{value}", tokens[1])
+                    );
                     return null;
                 }
             }
@@ -725,12 +794,17 @@ public final class ActionScriptCompiler {
                     return null;
                 }
                 EquipmentSlot slot = AppearanceRegistryImpl.parseSlot(tokens[1]);
-                Material mat = Material.matchMaterial(tokens[2].toUpperCase(Locale.ROOT));
-                if (slot == null || mat == null) {
-                    diagnostics.warn(DiagnosticCategory.TYPE, span, path, "动作 '" + actionId + "' equip 槽位或物品无效: " + rawLine);
+                GuiItemSpec itemSpec = parseEquipItemSpec(tokens[2]);
+                if (slot == null || itemSpec == null) {
+                    diagnostics.warn(
+                        DiagnosticCategory.TYPE, span, path,
+                        diag(messages, "diagnostics.action-equip-invalid", "Action '{id}' invalid equip slot or item: {line}")
+                            .replace("{id}", actionId)
+                            .replace("{line}", rawLine)
+                    );
                     return null;
                 }
-                return ActionOp.equipment(slot, GuiItemSpec.simple(mat.name()));
+                return ActionOp.equipment(slot, itemSpec);
             }
             case "limb" -> {
                 if (tokens.length < 3) {
@@ -749,7 +823,12 @@ public final class ActionScriptCompiler {
                         parseFloatSafe(xyz[2], 0f)
                     );
                 } catch (IllegalArgumentException ex) {
-                    diagnostics.warn(DiagnosticCategory.TYPE, span, path, "动作 '" + actionId + "' 盔甲架骨骼指令无效: " + rawLine);
+                    diagnostics.warn(
+                        DiagnosticCategory.TYPE, span, path,
+                        diag(messages, "diagnostics.action-limb-invalid", "Action '{id}' invalid armor stand limb directive: {line}")
+                            .replace("{id}", actionId)
+                            .replace("{line}", rawLine)
+                    );
                     return null;
                 }
             }
@@ -783,10 +862,50 @@ public final class ActionScriptCompiler {
                 return ActionOp.displayTransform(sx, sy, sz, rx, ry, rz, rw, interp);
             }
             default -> {
-                diagnostics.warn(DiagnosticCategory.SCHEMA, span, path, "动作 '" + actionId + "' 未知脚本指令 '" + verb + "'");
+                diagnostics.warn(
+                    DiagnosticCategory.SCHEMA, span, path,
+                    diag(messages, "diagnostics.action-unknown-op", "Action '{id}' unknown script verb '{verb}'")
+                        .replace("{id}", actionId)
+                        .replace("{verb}", verb)
+                );
                 return null;
             }
         }
+    }
+
+    private static @Nullable GuiItemSpec parseEquipItemSpec(String rawToken) {
+        if (rawToken == null || rawToken.isBlank()) {
+            return null;
+        }
+        String trimmed = rawToken.trim();
+        if (CustomItemRegistry.hasPrefix(trimmed)) {
+            return new GuiItemSpec(
+                trimmed, 1, null, List.of(), false, false,
+                null, null, null, null, List.of(), null, Map.of(), null, null
+            );
+        }
+        String matPart = trimmed;
+        Integer cmd = null;
+        int at = trimmed.indexOf('@');
+        if (at > 0 && at < trimmed.length() - 1) {
+            matPart = trimmed.substring(0, at);
+            try {
+                cmd = Integer.parseInt(trimmed.substring(at + 1).trim());
+            } catch (NumberFormatException ignored) {
+                return null;
+            }
+        }
+        Material mat = Material.matchMaterial(matPart.toUpperCase(Locale.ROOT));
+        if (mat == null) {
+            return null;
+        }
+        if (cmd == null) {
+            return GuiItemSpec.simple(mat.name());
+        }
+        return new GuiItemSpec(
+            mat.name(), 1, null, List.of(), false, false,
+            null, cmd, null, null, List.of(), null, Map.of(), null, null
+        );
     }
 
     private static @Nullable Sound resolveSound(
@@ -795,7 +914,8 @@ public final class ActionScriptCompiler {
         String path,
         com.aether.config.node.SourceSpan span,
         MetadataSchemaRegistry schema,
-        ConfigDiagnostics diagnostics
+        ConfigDiagnostics diagnostics,
+        @Nullable MessageBundle messages
     ) {
         String normalized = rawName.trim().toLowerCase(Locale.ROOT);
         if (!normalized.contains(":")) {
@@ -803,7 +923,12 @@ public final class ActionScriptCompiler {
         }
         Sound sound = Sounds.getByName(normalized);
         if (sound == null) {
-            diagnostics.warn(DiagnosticCategory.SCHEMA, span, path, "动作 '" + actionId + "' 未知音效 '" + rawName + "'。");
+            diagnostics.warn(
+                DiagnosticCategory.SCHEMA, span, path,
+                diag(messages, "diagnostics.action-unknown-sound", "Action '{id}' unknown sound '{sound}'.")
+                    .replace("{id}", actionId)
+                    .replace("{sound}", rawName)
+            );
             return null;
         }
         if (schema != null && !schema.isSoundSupported(sound)) {
@@ -817,7 +942,8 @@ public final class ActionScriptCompiler {
         String actionId,
         String path,
         com.aether.config.node.SourceSpan span,
-        ConfigDiagnostics diagnostics
+        ConfigDiagnostics diagnostics,
+        @Nullable MessageBundle messages
     ) {
         String normalized = rawName.trim().toLowerCase(Locale.ROOT);
         if (!normalized.contains(":")) {
@@ -825,9 +951,24 @@ public final class ActionScriptCompiler {
         }
         ParticleType<?> pt = ParticleTypes.getByName(normalized);
         if (pt == null) {
-            diagnostics.warn(DiagnosticCategory.SCHEMA, span, path, "动作 '" + actionId + "' 未知粒子类型 '" + rawName + "'。");
+            diagnostics.warn(
+                DiagnosticCategory.SCHEMA, span, path,
+                diag(messages, "diagnostics.action-unknown-particle", "Action '{id}' unknown particle type '{particle}'.")
+                    .replace("{id}", actionId)
+                    .replace("{particle}", rawName)
+            );
         }
         return pt;
+    }
+
+    private static String diag(@Nullable MessageBundle messages, String key, String fallback) {
+        if (messages != null && messages.hasKey(null, key)) {
+            String raw = messages.raw(key);
+            if (!raw.isEmpty()) {
+                return raw;
+            }
+        }
+        return fallback;
     }
 
     public static List<String> readStringOrList(ConfigSection sec, String key) {

@@ -47,6 +47,8 @@ public final class PetManagerImpl implements PetManager {
     private final AetherPetsRuntime runtime;
     private final ConcurrentHashMap<UUID, UserPetData> userCache = new ConcurrentHashMap<>();
     private final ConcurrentHashMap<UUID, ActivePetImpl> activePets = new ConcurrentHashMap<>();
+    private final ConcurrentHashMap<UUID, Long> renameCooldowns = new ConcurrentHashMap<>();
+    private final ConcurrentHashMap<UUID, Long> lastCombatMillis = new ConcurrentHashMap<>();
     private final WriteBehindBatcher<UUID, UserPetData> dirtyBatcher = new WriteBehindBatcher<>();
     private final AtomicInteger autoSaveGeneration = new AtomicInteger(0);
 
@@ -99,8 +101,9 @@ public final class PetManagerImpl implements PetManager {
     }
 
     public CompletableFuture<UserPetData> loadUser(Player player) {
+        var settings = runtime.pluginConfig().settings();
         return runtime.userStorage()
-            .load(player.getUniqueId(), runtime.pluginConfig().settings().defaultPet())
+            .load(player.getUniqueId(), settings.defaultPet(), settings.defaultEnabled(), settings.defaultNicknameVisible())
             .thenApply(data -> {
                 userCache.put(player.getUniqueId(), data);
                 if (!player.getName().equals(data.username())) {
@@ -113,11 +116,25 @@ public final class PetManagerImpl implements PetManager {
 
     public void unloadUser(UUID uuid) {
         despawnPet(uuid);
+        renameCooldowns.remove(uuid);
+        lastCombatMillis.remove(uuid);
         UserPetData removed = userCache.remove(uuid);
         if (removed != null) {
             dirtyBatcher.markDirty(uuid, removed);
             flushDirtyAsync();
         }
+    }
+
+    public void markInCombat(UUID ownerUuid) {
+        lastCombatMillis.put(ownerUuid, System.currentTimeMillis());
+    }
+
+    public boolean isInCombat(UUID ownerUuid, int combatHideSeconds) {
+        if (combatHideSeconds <= 0) {
+            return false;
+        }
+        Long ts = lastCombatMillis.get(ownerUuid);
+        return ts != null && (System.currentTimeMillis() - ts) < (combatHideSeconds * 1000L);
     }
 
     public void markUserDirty(UUID uuid) {
@@ -128,9 +145,18 @@ public final class PetManagerImpl implements PetManager {
     }
 
     public UserPetData getOrCreateUserData(Player owner) {
+        var settings = runtime.pluginConfig().settings();
         return userCache.computeIfAbsent(
             owner.getUniqueId(),
-            id -> new UserPetData(id, owner.getName(), runtime.pluginConfig().settings().defaultPet(), true, null, false, false)
+            id -> new UserPetData(
+                id,
+                owner.getName(),
+                settings.defaultPet(),
+                settings.defaultEnabled(),
+                null,
+                settings.defaultNicknameVisible(),
+                false
+            )
         );
     }
 
@@ -203,8 +229,7 @@ public final class PetManagerImpl implements PetManager {
                     future.complete(null);
                     return;
                 }
-                if (runtime.pluginConfig().settings().normalizedBlacklist()
-                    .contains(owner.getWorld().getName().toLowerCase(Locale.ROOT))) {
+                if (!runtime.pluginConfig().settings().isWorldAllowed(owner.getWorld().getName())) {
                     future.complete(null);
                     return;
                 }
@@ -310,9 +335,13 @@ public final class PetManagerImpl implements PetManager {
 
     @Override
     public void setEnabled(Player owner, boolean enabled) {
+        var settings = runtime.pluginConfig().settings();
         UserPetData data = userCache.computeIfAbsent(
             owner.getUniqueId(),
-            id -> new UserPetData(id, owner.getName(), runtime.pluginConfig().settings().defaultPet(), enabled, null, false, false)
+            id -> new UserPetData(
+                id, owner.getName(), settings.defaultPet(),
+                enabled, null, settings.defaultNicknameVisible(), false
+            )
         );
         data.setEnabled(enabled);
         markUserDirty(owner.getUniqueId());
@@ -324,14 +353,79 @@ public final class PetManagerImpl implements PetManager {
         }
     }
 
+    public boolean tryApplyNickname(Player player, String rawNickname) {
+        var msgs = runtime.messageService();
+        var cfg = runtime.pluginConfig().nickname();
+        String trimmed = rawNickname == null ? "" : rawNickname.trim();
+        boolean canColor = cfg.allowMiniMessage()
+            && runtime.permissionService().hasPermission(player, "aetherpets.rename.color");
+        String visible = canColor
+            ? net.kyori.adventure.text.minimessage.MiniMessage.miniMessage().stripTags(trimmed)
+            : trimmed;
+
+        if (visible.length() < cfg.minLength()) {
+            msgs.send(player, "pet.rename-too-short",
+                com.aether.config.paper.MessageBundle.unparsed("min", String.valueOf(cfg.minLength())));
+            return false;
+        }
+        if (visible.length() > cfg.maxLength()) {
+            msgs.send(player, "pet.rename-too-long",
+                com.aether.config.paper.MessageBundle.unparsed("max", String.valueOf(cfg.maxLength())));
+            return false;
+        }
+        if (!cfg.matchesAllowedPattern(visible)) {
+            msgs.send(player, "pet.rename-invalid-chars");
+            return false;
+        }
+        if (cfg.containsBlockedWord(visible)) {
+            msgs.send(player, "pet.rename-blocked-word");
+            return false;
+        }
+        int cdSec = cfg.cooldownSeconds();
+        if (cdSec > 0 && !runtime.permissionService().hasPermission(player, "aetherpets.admin")) {
+            long now = System.currentTimeMillis();
+            Long until = renameCooldowns.get(player.getUniqueId());
+            if (until != null && until > now) {
+                long rem = Math.max(1L, (until - now + 999L) / 1000L);
+                msgs.send(player, "pet.rename-cooldown",
+                    com.aether.config.paper.MessageBundle.unparsed("seconds", String.valueOf(rem)));
+                return false;
+            }
+            renameCooldowns.put(player.getUniqueId(), now + cdSec * 1000L);
+        }
+        String stored = (cfg.allowMiniMessage() && !canColor)
+            ? net.kyori.adventure.text.minimessage.MiniMessage.miniMessage().escapeTags(trimmed)
+            : trimmed;
+        setNickname(player, stored);
+        if (canColor) {
+            msgs.send(player, "pet.renamed",
+                com.aether.config.paper.MessageBundle.component("nickname", msgs.deserialize(stored)));
+        } else {
+            msgs.send(player, "pet.renamed",
+                com.aether.config.paper.MessageBundle.unparsed("nickname", trimmed));
+        }
+        return true;
+    }
+
     @Override
     public void setNickname(Player owner, String nickname) {
+        var settings = runtime.pluginConfig().settings();
+        boolean autoShow = settings.autoShowNametagOnRename();
         UserPetData data = userCache.computeIfAbsent(
             owner.getUniqueId(),
-            id -> new UserPetData(id, owner.getName(), runtime.pluginConfig().settings().defaultPet(), true, nickname, true, false)
+            id -> new UserPetData(
+                id, owner.getName(), settings.defaultPet(),
+                settings.defaultEnabled(), nickname,
+                nickname != null && !nickname.isBlank() ? autoShow : settings.defaultNicknameVisible(),
+                false
+            )
         );
         data.setNickname(nickname);
-        data.setNicknameVisible(nickname != null && !nickname.isBlank());
+        if (nickname == null || nickname.isBlank()) {
+            data.setNicknameVisible(false);
+        } else if (autoShow) {
+            data.setNicknameVisible(true);
+        }
         markUserDirty(owner.getUniqueId());
 
         ActivePetImpl pet = activePets.get(owner.getUniqueId());
@@ -357,9 +451,13 @@ public final class PetManagerImpl implements PetManager {
 
     @Override
     public void setRandomOnRespawn(Player owner, boolean random) {
+        var settings = runtime.pluginConfig().settings();
         UserPetData data = userCache.computeIfAbsent(
             owner.getUniqueId(),
-            id -> new UserPetData(id, owner.getName(), runtime.pluginConfig().settings().defaultPet(), true, null, false, random)
+            id -> new UserPetData(
+                id, owner.getName(), settings.defaultPet(),
+                settings.defaultEnabled(), null, settings.defaultNicknameVisible(), random
+            )
         );
         data.setRandomOnRespawn(random);
         markUserDirty(owner.getUniqueId());
@@ -427,7 +525,10 @@ public final class PetManagerImpl implements PetManager {
                     Map.of()
                 );
 
-                String tagName = effectiveBaby ? "<aqua>[预览] baby " + shortName + "</aqua>" : "<aqua>[预览] " + shortName + "</aqua>";
+                String tagTpl = runtime.messageService().raw(owner.locale(), effectiveBaby ? "preview.nametag-baby" : "preview.nametag");
+                String tagName = tagTpl.isEmpty()
+                    ? (effectiveBaby ? "<aqua>[Preview] baby " + shortName + "</aqua>" : "<aqua>[Preview] " + shortName + "</aqua>")
+                    : tagTpl.replace("<entity>", shortName);
                 PetDefinition previewDef = new PetDefinition(
                     "preview:" + shortName + (effectiveBaby ? ":baby" : ""),
                     tagName,
@@ -437,8 +538,8 @@ public final class PetManagerImpl implements PetManager {
                     0.0,
                     runtime.pluginConfig().movement().shoulderOffset(),
                     true,
-                    0.8f,
-                    0.9f,
+                    runtime.pluginConfig().interaction().defaultHitboxWidth(),
+                    runtime.pluginConfig().interaction().defaultHitboxHeight(),
                     GuiItemSpec.simple("AMETHYST_CLUSTER"),
                     List.of(),
                     null
@@ -581,9 +682,12 @@ public final class PetManagerImpl implements PetManager {
                     int total = actionIds.size();
                     Player owner = Bukkit.getPlayer(ownerUuid);
                     if (owner != null && owner.isOnline()) {
-                        owner.sendActionBar(Component.text(
-                            "[预览动作 " + displayNum + "/" + total + "] " + nextId,
-                            NamedTextColor.AQUA
+                        owner.sendActionBar(runtime.messageService().render(
+                            owner.locale(),
+                            "preview.showcase-actionbar",
+                            com.aether.config.paper.MessageBundle.unparsed("current", String.valueOf(displayNum)),
+                            com.aether.config.paper.MessageBundle.unparsed("total", String.valueOf(total)),
+                            com.aether.config.paper.MessageBundle.unparsed("action", nextId)
                         ));
                     }
                     return true;
@@ -656,6 +760,7 @@ public final class PetManagerImpl implements PetManager {
             pet.despawn();
         }
         activePets.clear();
+        lastCombatMillis.clear();
         try {
             flushDirtyAsync().orTimeout(10, TimeUnit.SECONDS).join();
         } catch (Exception ignored) {
