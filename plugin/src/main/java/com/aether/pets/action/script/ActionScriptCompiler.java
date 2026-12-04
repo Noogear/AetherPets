@@ -881,7 +881,9 @@ public final class ActionScriptCompiler {
         if (CustomItemRegistry.hasPrefix(trimmed)) {
             return new GuiItemSpec(
                 trimmed, 1, null, List.of(), false, false,
-                null, null, null, null, List.of(), null, Map.of(), null, null
+                null, null, null, null, List.of(), null,
+                Map.of(), null, null, null, null, null, false, null, null, null,
+                List.of(), List.of(), List.of(), List.of(), List.of()
             );
         }
         String matPart = trimmed;
@@ -904,7 +906,9 @@ public final class ActionScriptCompiler {
         }
         return new GuiItemSpec(
             mat.name(), 1, null, List.of(), false, false,
-            null, cmd, null, null, List.of(), null, Map.of(), null, null
+            null, cmd, null, null, List.of(), null,
+            Map.of(), null, null, null, null, null, false, null, null, null,
+            List.of(), List.of(), List.of(), List.of(), List.of()
         );
     }
 

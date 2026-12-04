@@ -60,54 +60,6 @@ public final class FloatingNavigatorImpl implements PetNavigator {
     public FloatingNavigatorImpl(
         Vec3 initialPos,
         FormationOffset formation,
-        double stiffness,
-        double damping,
-        double maxSpeed,
-        double bobbingAmplitude,
-        double bobbingFrequency,
-        double teleportDistance,
-        double avoidanceStrength
-    ) {
-        this(
-            initialPos,
-            formation,
-            MainConfig.FollowMode.COMFORT_HOVER,
-            2.2,
-            1.5,
-            stiffness,
-            damping,
-            maxSpeed,
-            bobbingAmplitude,
-            bobbingFrequency,
-            teleportDistance,
-            avoidanceStrength
-        );
-    }
-
-    public FloatingNavigatorImpl(
-        Vec3 initialPos,
-        FormationOffset formation,
-        MainConfig.FollowMode followMode,
-        double comfortRadius,
-        double stopRadius,
-        double stiffness,
-        double damping,
-        double maxSpeed,
-        double bobbingAmplitude,
-        double bobbingFrequency,
-        double teleportDistance,
-        double avoidanceStrength
-    ) {
-        this(
-            initialPos, formation, followMode, comfortRadius, stopRadius,
-            stiffness, damping, maxSpeed, bobbingAmplitude, bobbingFrequency,
-            teleportDistance, avoidanceStrength, 0.85, 20
-        );
-    }
-
-    public FloatingNavigatorImpl(
-        Vec3 initialPos,
-        FormationOffset formation,
         MainConfig.FollowMode followMode,
         double comfortRadius,
         double stopRadius,

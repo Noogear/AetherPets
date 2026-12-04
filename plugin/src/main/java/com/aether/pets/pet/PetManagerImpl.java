@@ -542,7 +542,8 @@ public final class PetManagerImpl implements PetManager {
                     runtime.pluginConfig().interaction().defaultHitboxHeight(),
                     GuiItemSpec.simple("AMETHYST_CLUSTER"),
                     List.of(),
-                    null
+                    null,
+                    null, null, null, null, null, null, null
                 );
 
                 PetAppearance appearance = runtime.appearanceRegistryImpl().resolve(spec);

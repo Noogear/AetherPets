@@ -84,25 +84,6 @@ public record MainConfig(
     VisualSettings visual
 ) {
 
-    public MainConfig(
-        String locale,
-        CommandSettings commands,
-        DatabaseConfig database,
-        GeneralSettings settings,
-        NicknameSettings nickname,
-        MovementSettings movement,
-        PerformanceSettings performance,
-        InteractionSettings interaction,
-        PermissionSettings permissions,
-        HooksSettings hooks,
-        NametagSettings nametag
-    ) {
-        this(
-            locale, commands, database, settings, VisibilitySettings.DEFAULT,
-            nickname, movement, performance, interaction, permissions, hooks, nametag, VisualSettings.DEFAULT
-        );
-    }
-
     public MainConfig {
         if (locale == null || locale.isBlank()) { locale = "zh_CN"; }
         if (commands == null) { commands = CommandSettings.DEFAULT; }
@@ -704,17 +685,6 @@ public record MainConfig(
             FilterMode.BLACK_LIST, List.of(), false, false, false, "SHEARS", true
         );
 
-        public EquipFilterSettings(
-            FilterMode filterMode,
-            List<String> materials,
-            boolean blockNamedItems,
-            boolean blockEnchantedItems,
-            boolean blockCustomItems,
-            String unequipMaterial
-        ) {
-            this(filterMode, materials, blockNamedItems, blockEnchantedItems, blockCustomItems, unequipMaterial, true);
-        }
-
         public EquipFilterSettings {
             if (filterMode == null) filterMode = FilterMode.BLACK_LIST;
             materials = materials == null ? List.of() : materials.stream()
@@ -800,25 +770,6 @@ public record MainConfig(
             SoundSpec.of("item.armor.equip_generic", 0.75f, 1.15f),
             SoundSpec.of("entity.sheep.shear", 0.7f, 1.2f)
         );
-
-        public InteractionSettings(
-            HitboxMode hitboxMode,
-            float defaultHitboxWidth,
-            float defaultHitboxHeight,
-            long debounceMs,
-            boolean sneakRightClickMenu,
-            boolean equipEnabled,
-            EquipMode equipMode,
-            boolean equipRequireSneak,
-            EquipFilterSettings equipFilter
-        ) {
-            this(
-                hitboxMode, defaultHitboxWidth, defaultHitboxHeight, debounceMs,
-                sneakRightClickMenu, equipEnabled, equipMode, equipRequireSneak, equipFilter,
-                SoundSpec.of("item.armor.equip_generic", 0.75f, 1.15f),
-                SoundSpec.of("entity.sheep.shear", 0.7f, 1.2f)
-            );
-        }
 
         public InteractionSettings {
             if (hitboxMode == null) hitboxMode = HitboxMode.INTERACTION_ENTITY;

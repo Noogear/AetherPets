@@ -144,7 +144,7 @@ class ActionStateMachineTest {
         );
         displayGroup.primary().metadata().drainDirty();
         StubPet displayPet = new StubPet(new AtomicBoolean(), new DisplayAppearance(
-            EntityTypes.ITEM_DISPLAY, 0.7, null, (byte) 0, List.of()
+            EntityTypes.ITEM_DISPLAY, 0.7, null, (byte) 0, null, (byte) 8, 2, List.of()
         ));
         ActionStateMachineImpl displayFsm = new ActionStateMachineImpl(
             new ActionContextImpl(displayPet, displayGroup, false, null), false
@@ -165,7 +165,7 @@ class ActionStateMachineTest {
             new EntityIdAllocator(), schema, new PacketDispatcher(), EntityTypes.ARMOR_STAND
         );
         StubPet standPet = new StubPet(new AtomicBoolean(), new ArmorStandAppearance(
-            0.6, true, true, true, true, List.of(), Map.of()
+            0.6, true, true, true, true, List.of(), Map.of(), com.aether.pets.config.MainConfig.ArmorStandPosePresets.DEFAULT
         ));
         ActionContextImpl standCtx = new ActionContextImpl(standPet, standGroup, false, null);
         ActionStateMachineImpl standFsm = new ActionStateMachineImpl(standCtx, false);

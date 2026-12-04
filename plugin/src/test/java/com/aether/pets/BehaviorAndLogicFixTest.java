@@ -105,7 +105,9 @@ class BehaviorAndLogicFixTest {
                 0.14,
                 0.12,
                 24.0,
-                16.0
+                16.0,
+                0.85,
+                20
             );
             pet.setNavigator(nav);
 

@@ -270,7 +270,11 @@ public final class PetProfileParser {
         return new GuiItemSpec(
             mat, base.amount(), base.name(), base.lore(), base.glow(), base.hideTooltip(),
             base.itemModel(), base.customModelData(), head, base.color(), base.itemFlags(),
-            base.clickSound(), base.enchantments(), trimMaterial, trimPattern
+            base.clickSound(), base.enchantments(), trimMaterial, trimPattern,
+            base.glintOverride(), base.tooltipStyle(), base.rarity(), base.unbreakable(),
+            base.maxStackSize(), base.damage(), base.potionType(),
+            base.customModelFloats(), base.customModelFlags(), base.customModelStrings(), base.customModelColors(),
+            base.bannerPatterns()
         );
     }
 }

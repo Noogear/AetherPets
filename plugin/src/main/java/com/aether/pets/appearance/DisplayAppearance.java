@@ -41,27 +41,6 @@ public final class DisplayAppearance implements PetAppearance {
         double scale,
         @Nullable GuiItemSpec displayItem,
         byte billboardOrdinal,
-        List<MetadataTrait> traits
-    ) {
-        this(entityType, scale, displayItem, billboardOrdinal, null, (byte) 8, 2, traits);
-    }
-
-    public DisplayAppearance(
-        EntityType entityType,
-        double scale,
-        @Nullable GuiItemSpec displayItem,
-        byte billboardOrdinal,
-        @Nullable String blockStateSpec,
-        List<MetadataTrait> traits
-    ) {
-        this(entityType, scale, displayItem, billboardOrdinal, blockStateSpec, (byte) 8, 2, traits);
-    }
-
-    public DisplayAppearance(
-        EntityType entityType,
-        double scale,
-        @Nullable GuiItemSpec displayItem,
-        byte billboardOrdinal,
         @Nullable String blockStateSpec,
         byte itemDisplayTransform,
         int interpolationDuration,

@@ -35,26 +35,4 @@ public record PetDefinition(
     public PetDefinition {
         idleActions = idleActions == null ? List.of() : List.copyOf(idleActions);
     }
-
-    public PetDefinition(
-        String id,
-        String displayName,
-        String permission,
-        AppearanceRegistry.AppearanceSpec appearanceSpec,
-        double scale,
-        double heightOffset,
-        Vec3 shoulderOffset,
-        boolean interactable,
-        float hitboxWidth,
-        float hitboxHeight,
-        GuiItemSpec displayItem,
-        List<String> idleActions,
-        @Nullable String defaultAction
-    ) {
-        this(
-            id, displayName, permission, appearanceSpec, scale, heightOffset, shoulderOffset,
-            interactable, hitboxWidth, hitboxHeight, displayItem, idleActions, defaultAction,
-            null, null, null, null, null, null, null
-        );
-    }
 }

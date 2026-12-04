@@ -37,18 +37,6 @@ public final class ArmorStandAppearance implements PetAppearance {
         boolean arms,
         boolean marker,
         List<MetadataTrait> traits,
-        Map<EquipmentSlot, GuiItemSpec> equipment
-    ) {
-        this(scale, visible, small, arms, marker, traits, equipment, MainConfig.ArmorStandPosePresets.DEFAULT);
-    }
-
-    public ArmorStandAppearance(
-        double scale,
-        boolean visible,
-        boolean small,
-        boolean arms,
-        boolean marker,
-        List<MetadataTrait> traits,
         Map<EquipmentSlot, GuiItemSpec> equipment,
         MainConfig.ArmorStandPosePresets posePresets
     ) {

@@ -94,27 +94,6 @@ public record ActionTriggerConfig(
             CompiledActionPool.single("celebrate")
         );
 
-        public InteractionTriggerSettings(
-            boolean pettingEnabled,
-            long pettingCooldownMs,
-            CompiledActionPool pettedPool,
-            boolean nonOwnerEnabled,
-            long nonOwnerCooldownMs,
-            CompiledActionPool nonOwnerPool,
-            boolean feedEnabled,
-            long feedCooldownMs,
-            EnumSet<Material> feedItems,
-            CompiledActionPool feedPool
-        ) {
-            this(
-                pettingEnabled, pettingCooldownMs, pettedPool,
-                nonOwnerEnabled, nonOwnerCooldownMs, nonOwnerPool,
-                feedEnabled, feedCooldownMs, feedItems, feedPool,
-                false, false, 1000L, CompiledActionPool.single("wave_hello"),
-                false, 1000L, CompiledActionPool.single("celebrate")
-            );
-        }
-
         public static EnumSet<Material> defaultFeedItems() {
             return EnumSet.of(
                 Material.SWEET_BERRIES,
@@ -143,10 +122,6 @@ public record ActionTriggerConfig(
         int cooldownTicks,
         @Nullable Integer priority
     ) {
-        public SustainedRule(boolean enabled, int holdTicks, CompiledActionPool pool) {
-            this(enabled, holdTicks, pool, 0, null);
-        }
-
         public static SustainedRule of(boolean enabled, int holdTicks, String actionId) {
             return new SustainedRule(enabled, Math.max(1, holdTicks), CompiledActionPool.single(actionId), 0, null);
         }
@@ -158,10 +133,6 @@ public record ActionTriggerConfig(
         CompiledActionPool pool,
         @Nullable Integer priority
     ) {
-        public ImpulseRule(boolean enabled, int cooldownTicks, CompiledActionPool pool) {
-            this(enabled, cooldownTicks, pool, null);
-        }
-
         public static ImpulseRule of(boolean enabled, int cooldownTicks, String actionId) {
             return new ImpulseRule(enabled, Math.max(1, cooldownTicks), CompiledActionPool.single(actionId), null);
         }

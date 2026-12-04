@@ -189,7 +189,8 @@ class PermissionAndCommandAuditTest {
             0.9f,
             GuiItemSpec.simple("COOKIE"),
             List.of(),
-            null
+            null,
+            null, null, null, null, null, null, null
         );
     }
 }

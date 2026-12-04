@@ -152,12 +152,11 @@ public final class PetMenuGui {
             return ActionResult.OK;
         };
 
-        // Primary namespaced actions + backwards-compatible legacy aliases
-        registry.registerActionAliases(List.of("pet:switch", "switch_pet"), switchPet, PET_ID);
-        registry.registerActionAliases(List.of("pet:toggle_enabled", "toggle_enabled"), toggleEnabled);
-        registry.registerActionAliases(List.of("pet:toggle_random", "random_pet"), toggleRandom);
-        registry.registerActionAliases(List.of("pet:rename", "rename_pet"), renamePet);
-        registry.registerActionAliases(List.of("pet:toggle_nickname", "toggle_nickname_visible"), toggleNickname);
+        registry.registerAction("pet:switch", switchPet, PET_ID);
+        registry.registerAction("pet:toggle_enabled", toggleEnabled);
+        registry.registerAction("pet:toggle_random", toggleRandom);
+        registry.registerAction("pet:rename", renamePet);
+        registry.registerAction("pet:toggle_nickname", toggleNickname);
     }
 
     public void open() {
