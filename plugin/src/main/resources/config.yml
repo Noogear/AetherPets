@@ -2,7 +2,7 @@
 # AetherPets 主配置文件
 # 适配 Paper & Folia 1.21.4+ 的纯 PacketEvents 高性能浮空宠物插件
 # ==============================================================================
-config-version: 3
+config-version: 4
 
 locale: "zh_CN"
 
@@ -152,20 +152,20 @@ interaction:
   unequip-sound: "entity.sheep.shear;0.7;1.2"
 
 permissions:
-  # 是否优先接入 LuckPerms CachedPermissionData 进行 O(1) 内存权限查询（未安装时自动回退 Bukkit）
-  use-luckperms: true
-  # 是否开启玩家已解锁宠物列表缓存（大幅消除打开菜单或 Tab 补全时的全量遍历开销）
+  # 是否开启玩家已解锁宠物列表短效缓存（大幅消除打开菜单或 Tab 补全时的全量遍历开销）
   cache-unlocked-pets: true
-  # 回退 Bukkit 模式下的解锁列表短效缓存过期时间（毫秒；LuckPerms 模式下由事件实时自动失效）
-  fallback-cache-ttl-ms: 5000
+  # 解锁列表短效缓存过期时间（毫秒，默认 5000ms）
+  cache-ttl-ms: 5000
 
 # 第三方钩子开关配置
 hooks:
-  skins-restorer-enabled: true
+  # 是否注册 PlaceholderAPI 占位符扩展（%aetherpets_*%）
   placeholder-api-enabled: true
+  # 是否在消息、菜单与名牌中解析外部 PlaceholderAPI 变量
+  parse-external-placeholders: true
 
 nametag:
-  # 宠物头顶名牌格式（支持 MiniMessage 与 {nickname} / {owner} / {pet} / {pet_id} 占位符）
+  # 宠物头顶名牌格式（支持 MiniMessage、{nickname}/{owner}/{pet}/{pet_id} 与外部 PAPI 变量）
   format: "<gradient:#7dd3fc:#c084fc>{nickname}</gradient>"
   # 未设置自定义昵称时是否同样套用 format 模板渲染宠物默认名称
   apply-format-without-nickname: true

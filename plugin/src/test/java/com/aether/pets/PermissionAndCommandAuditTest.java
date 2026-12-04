@@ -12,7 +12,6 @@ import com.aether.pets.config.MainConfig;
 import com.aether.pets.config.PluginConfig;
 import com.aether.packet.MetadataSchemaRegistry;
 import com.aether.packet.VirtualEntity;
-import com.aether.hook.permission.LuckPermsBridge;
 import com.aether.pets.hook.PermissionService;
 import com.aether.common.math.FastTrig;
 import com.github.retrooper.packetevents.manager.server.ServerVersion;
@@ -37,7 +36,7 @@ import java.util.concurrent.atomic.AtomicReference;
 import static org.junit.jupiter.api.Assertions.*;
 
 /**
- * Verifies LuckPerms/fallback permission caching, config toggles, per-entity action discovery
+ * Verifies pure Bukkit TTL permission caching, config toggles, per-entity action discovery
  * for command inspection/testing, {@link FastTrig} accuracy, and minimal equipment serialization.
  */
 class PermissionAndCommandAuditTest {
@@ -54,18 +53,16 @@ class PermissionAndCommandAuditTest {
     void permissionServiceCachesUnlockedPetsAndHonorsConfigToggles(@TempDir Path tempDir) throws Exception {
         ConfigManager cm = PluginConfig.createConfigManager();
         PluginConfig cfg = new PluginConfig(cm, tempDir, CLASSPATH_RESOURCES, d -> {}, msg -> {});
-        assertTrue(cfg.permissions().useLuckperms());
         assertTrue(cfg.permissions().cacheUnlockedPets());
-        assertEquals(5000L, cfg.permissions().fallbackCacheTtlMs());
-
-        LuckPermsBridge bridge = new LuckPermsBridge(null, null, null);
-        assertFalse(bridge.isAvailable());
+        assertEquals(5000L, cfg.permissions().cacheTtlMs());
+        assertTrue(cfg.hooks().placeholderApiEnabled());
+        assertTrue(cfg.hooks().parseExternalPlaceholders());
 
         AtomicReference<MainConfig.PermissionSettings> settingsRef = new AtomicReference<>(
-            new MainConfig.PermissionSettings(true, true, 10_000L)
+            new MainConfig.PermissionSettings(true, 10_000L)
         );
-        PermissionService service = new PermissionService(bridge, settingsRef::get);
-        assertFalse(service.isLuckPermsActive());
+        PermissionService service = new PermissionService(settingsRef::get);
+        assertTrue(service.backendDescription().contains("10000ms"));
 
         AtomicInteger bukkitPermChecks = new AtomicInteger();
         UUID playerUuid = UUID.randomUUID();
@@ -113,7 +110,7 @@ class PermissionAndCommandAuditTest {
         assertEquals(6, bukkitPermChecks.get());
 
         // Turning off cacheUnlockedPets bypasses snapshot cache
-        settingsRef.set(new MainConfig.PermissionSettings(false, false, 0L));
+        settingsRef.set(new MainConfig.PermissionSettings(false, 0L));
         service.getUnlockedDefinitions(mockPlayer, catalog, d -> true, 2L);
         assertEquals(8, bukkitPermChecks.get());
         service.close();

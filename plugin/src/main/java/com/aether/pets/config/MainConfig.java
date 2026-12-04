@@ -14,7 +14,7 @@ import com.aether.config.diagnostic.ConfigDiagnostics;
 import com.aether.config.diagnostic.DiagnosticCategory;
 import com.aether.config.node.SourceSpan;
 import com.aether.config.paper.PaperCodecs;
-import com.aether.config.paper.SoundSpec;
+import com.aether.text.SoundSpec;
 import com.aether.item.ItemMatcher;
 import com.aether.pets.api.math.Vec3;
 import org.bukkit.Bukkit;
@@ -40,7 +40,7 @@ import java.util.stream.Collectors;
     "适配 Paper & Folia 1.21.4+ 高性能纯发包浮空宠物插件",
     "本地化消息请查看 lang/zh_CN.yml，宠物模板请查看 pets/ 目录"
 })
-@Version(value = 3, key = "config-version", autoBackup = true)
+@Version(value = 4, key = "config-version", autoBackup = true)
 public record MainConfig(
     @Comment("插件默认语言（支持 zh_CN / en_US）")
     @Default("zh_CN")
@@ -71,7 +71,7 @@ public record MainConfig(
     @Comment("发包实体交互、碰撞箱与穿戴物品风控配置")
     InteractionSettings interaction,
 
-    @Comment("权限检查与缓存性能优化配置（支持 LuckPerms 联动）")
+    @Comment("权限检查与解锁列表短效缓存配置")
     PermissionSettings permissions,
 
     @Comment("第三方钩子开关配置")
@@ -147,10 +147,10 @@ public record MainConfig(
     }
 
     public record HooksSettings(
-        @Comment("是否启用 SkinsRestorer 皮肤同步联动")
-        @Default("true") boolean skinsRestorerEnabled,
-        @Comment("是否启用 PlaceholderAPI 占位符扩展联动")
-        @Default("true") boolean placeholderApiEnabled
+        @Comment("是否启用 PlaceholderAPI 占位符扩展联动（%aetherpets_*%）")
+        @Default("true") boolean placeholderApiEnabled,
+        @Comment("是否在消息、菜单与名牌中解析外部 PlaceholderAPI 变量")
+        @Default("true") boolean parseExternalPlaceholders
     ) {
         public static final HooksSettings DEFAULT = new HooksSettings(true, true);
     }
@@ -781,20 +781,16 @@ public record MainConfig(
     }
 
     public record PermissionSettings(
-        @Comment("是否优先接入 LuckPerms CachedPermissionData 进行 O(1) 内存权限查询（未安装时自动回退 Bukkit）")
-        @Default("true")
-        boolean useLuckperms,
-
-        @Comment("是否开启玩家已解锁宠物列表缓存（大幅消除打开菜单或 Tab 补全时的全量遍历开销）")
+        @Comment("是否开启玩家已解锁宠物列表短效缓存（大幅消除打开菜单或 Tab 补全时的全量遍历开销）")
         @Default("true")
         boolean cacheUnlockedPets,
 
-        @Comment("回退 Bukkit 模式下的解锁列表短效缓存过期时间（毫秒；LuckPerms 模式下由事件实时自动失效）")
+        @Comment("解锁列表短效缓存过期时间（毫秒）")
         @Range(min = 0, max = 60000, clamp = true)
         @Default("5000")
-        long fallbackCacheTtlMs
+        long cacheTtlMs
     ) {
-        public static final PermissionSettings DEFAULT = new PermissionSettings(true, true, 5000L);
+        public static final PermissionSettings DEFAULT = new PermissionSettings(true, 5000L);
     }
 
     public static final class NametagSettings {

@@ -32,7 +32,6 @@ import com.aether.pets.reaction.OwnerReactionController;
 import com.aether.loop.BackgroundIoExecutor;
 import com.aether.pets.runtime.OwnerStateBuffer;
 import com.aether.hook.skin.SkinService;
-import com.aether.hook.skin.SkinsRestorerBridge;
 import com.aether.pets.storage.SqlUserStorage;
 import com.github.retrooper.packetevents.manager.server.ServerVersion;
 import com.github.retrooper.packetevents.protocol.entity.type.EntityType;
@@ -62,16 +61,19 @@ class FeatureExpansionTest {
     }
 
     @Test
-    void pillar1SkinServiceDegradesGracefullyWithoutSkinsRestorerAndSupportsNamedSkins() {
+    void pillar1SkinServiceWorksNativelyWithSeededTexturesAndNamedSkins() {
         BackgroundIoExecutor io = new BackgroundIoExecutor("AetherPets-IO");
         try {
-            SkinsRestorerBridge bridge = new SkinsRestorerBridge();
-            assertFalse(bridge.isAvailable());
-
-            SkinService skinService = new SkinService(bridge, io);
-            assertFalse(skinService.isSkinsRestorerActive());
+            SkinService skinService = new SkinService(io);
             assertTrue(skinService.resolveMirror(null).isEmpty());
-            assertTrue(skinService.resolveByNameAsync("url:https://example.com/skin.png").join().isEmpty());
+            assertTrue(skinService.resolveByNameAsync("name:Notch").join().isEmpty());
+
+            UUID ownerId = UUID.randomUUID();
+            skinService.seedPlayerTexture(ownerId, "Alex", "base64Texture", "sig123");
+            var seeded = skinService.getCachedPlayer(ownerId);
+            assertTrue(seeded.isPresent());
+            assertEquals("base64Texture", seeded.get().value());
+            assertEquals("sig123", seeded.get().signature());
 
             assertInstanceOf(SkinSource.Named.class, new SkinSource.Named("name:Notch"));
         } finally {

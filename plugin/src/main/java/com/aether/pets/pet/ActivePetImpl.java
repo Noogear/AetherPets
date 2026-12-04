@@ -25,6 +25,9 @@ import com.aether.pets.runtime.AetherPetsRuntime;
 import com.aether.pets.appearance.PlayerAppearance;
 import com.aether.pets.config.MainConfig;
 import com.aether.config.paper.MessageBundle;
+import com.aether.text.placeholder.CompiledPlaceholderTemplate;
+import com.aether.text.placeholder.ExternalPlaceholderBackend;
+import com.aether.text.placeholder.PlaceholderEvalScope;
 import com.aether.pets.interaction.DefaultInteractionHandlers;
 import com.aether.pets.navigation.FloatingNavigatorImpl;
 import com.aether.pets.navigation.ShoulderOffsetFormation;
@@ -59,7 +62,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
  * Runtime instance of a floating virtual pet integrating triple-buffered owner sensing,
- * right-click persistent equipment, optional SkinsRestorer profile refreshes,
+ * right-click persistent equipment, native Paper {@code PlayerProfile} skin refreshes,
  * and species-polymorphic owner reaction triggers on its assigned {@link ShardedEventLoop} shard.
  */
 public final class ActivePetImpl implements ActivePet {
@@ -112,6 +115,18 @@ public final class ActivePetImpl implements ActivePet {
     private long boundIdleTriggerRev = -1L;
     private long boundIdleRegistryRev = -1L;
 
+    // Compiled nametag placeholder state (evaluated strictly on owner's entity thread!)
+    private final CompiledPlaceholderTemplate compiledDisplayName;
+    private volatile @Nullable String cachedNametagFormatRaw;
+    private volatile CompiledPlaceholderTemplate compiledNametagFormat = CompiledPlaceholderTemplate.EMPTY;
+    private volatile @Nullable String currentNickname;
+    private volatile boolean currentNametagVisible;
+    private volatile String cachedOwnerName = "";
+    private volatile @Nullable String[] lastDisplayExtVals;
+    private volatile @Nullable String[] lastFormatExtVals;
+    private volatile @Nullable Component ownerThreadRenderedNametag;
+    private int nametagExtRefreshCooldown;
+
     public ActivePetImpl(
         AetherPetsRuntime runtime,
         Player owner,
@@ -121,8 +136,12 @@ public final class ActivePetImpl implements ActivePet {
     ) {
         this.runtime = runtime;
         this.ownerUuid = owner.getUniqueId();
+        this.cachedOwnerName = owner.getName();
         this.eventLoop = runtime.eventLoops().assignShard(ownerUuid);
         this.definition = definition;
+        this.compiledDisplayName = CompiledPlaceholderTemplate.compile(
+            MessageBundle.normalizePlaceholders(definition.displayName(), net.kyori.adventure.text.minimessage.tag.resolver.TagResolver.empty())
+        );
         this.appearance = appearance;
 
         MainConfig.MovementSettings moveCfg = runtime.pluginConfig().movement();
@@ -224,6 +243,9 @@ public final class ActivePetImpl implements ActivePet {
         applyTemplateAndUserEquipment(owner, userData);
 
         primary.resetPositionTracking(renderX, renderY, renderZ, 0.0f, 0.0f);
+        this.currentNickname = userData.nickname();
+        this.currentNametagVisible = userData.nicknameVisible();
+        sampleNametagPlaceholdersOnOwnerThread(owner, true);
         applyNametagConfig(userData.nickname(), userData.nicknameVisible());
 
         MainConfig.HitboxMode mode = runtime.pluginConfig().interaction().hitboxMode();
@@ -452,6 +474,26 @@ public final class ActivePetImpl implements ActivePet {
         slot.maskBaseZ = cachedMaskBaseZ;
         slot.mask27 = cachedMask27;
         stateBuffer.commitWrite();
+
+        // Periodically refresh dynamic external PAPI nametag placeholders strictly on owner's entity thread
+        // and only when visible & viewed, skipping MiniMessage deserialization when values are unchanged.
+        if (currentNametagVisible && !hidden) {
+            if (nametagExtRefreshCooldown <= 0) {
+                long snapPeriod = Math.max(1L, runtime.pluginConfig().performance().snapshotIntervalTicks());
+                nametagExtRefreshCooldown = (int) Math.max(1L, 20L / snapPeriod);
+                if (!entityGroup.viewerSnapshot().isEmpty() && sampleNametagPlaceholdersOnOwnerThread(owner, false)) {
+                    String nick = this.currentNickname;
+                    boolean vis = this.currentNametagVisible;
+                    eventLoop.execute(() -> {
+                        if (spawned.get()) {
+                            applyNametagConfig(nick, vis);
+                        }
+                    });
+                }
+            } else {
+                nametagExtRefreshCooldown--;
+            }
+        }
     }
 
     private void tickOnEventLoop() {
@@ -763,6 +805,9 @@ public final class ActivePetImpl implements ActivePet {
 
     @Override
     public void setNickname(@Nullable String nickname, boolean visible) {
+        this.currentNickname = nickname;
+        this.currentNametagVisible = visible;
+        this.ownerThreadRenderedNametag = null;
         if (eventLoop.isRunning() && !eventLoop.inEventLoop()) {
             eventLoop.execute(() -> applyNametagConfig(nickname, visible));
         } else {
@@ -823,32 +868,78 @@ public final class ActivePetImpl implements ActivePet {
         });
     }
 
+    private CompiledPlaceholderTemplate ensureCompiledNametagFormat(MainConfig.NametagSettings style) {
+        String rawFmt = style.format();
+        if (!Objects.equals(rawFmt, this.cachedNametagFormatRaw)) {
+            this.compiledNametagFormat = CompiledPlaceholderTemplate.compile(
+                MessageBundle.normalizePlaceholders(rawFmt, net.kyori.adventure.text.minimessage.tag.resolver.TagResolver.empty())
+            );
+            this.cachedNametagFormatRaw = rawFmt;
+            this.lastFormatExtVals = null;
+            this.ownerThreadRenderedNametag = null;
+        }
+        return this.compiledNametagFormat;
+    }
+
+    private boolean sampleNametagPlaceholdersOnOwnerThread(Player owner, boolean force) {
+        this.cachedOwnerName = owner.getName();
+        MainConfig.NametagSettings style = runtime.pluginConfig().nametag();
+        CompiledPlaceholderTemplate formatTpl = ensureCompiledNametagFormat(style);
+        if (compiledDisplayName.isStatic() && formatTpl.isStatic()) {
+            return false;
+        }
+        ExternalPlaceholderBackend extBackend = runtime.pluginConfig().hooks().parseExternalPlaceholders()
+            ? runtime.messageService().externalPlaceholderBackend()
+            : null;
+        if (extBackend == null || !extBackend.isAvailable()) {
+            return false;
+        }
+        try (PlaceholderEvalScope ignored = PlaceholderEvalScope.open()) {
+            String[] nextDisp = !compiledDisplayName.isStatic()
+                ? compiledDisplayName.evaluateTokenValues(extBackend, owner, owner)
+                : null;
+            String[] nextFmt = !formatTpl.isStatic()
+                ? formatTpl.evaluateTokenValues(extBackend, owner, owner)
+                : null;
+            boolean changed = force
+                || !CompiledPlaceholderTemplate.valuesEqual(this.lastDisplayExtVals, nextDisp)
+                || !CompiledPlaceholderTemplate.valuesEqual(this.lastFormatExtVals, nextFmt);
+            if (!changed) {
+                return false;
+            }
+            this.lastDisplayExtVals = nextDisp;
+            this.lastFormatExtVals = nextFmt;
+            if (compiledDisplayName.hasNativePapiTags() || formatTpl.hasNativePapiTags()) {
+                this.ownerThreadRenderedNametag = buildNametagComponent(
+                    style, formatTpl, this.currentNickname, this.cachedOwnerName, extBackend, owner, nextDisp, nextFmt
+                );
+            } else {
+                this.ownerThreadRenderedNametag = null;
+            }
+            return true;
+        }
+    }
+
     private void applyNametagConfig(@Nullable String nickname, boolean visible) {
         MainConfig.NametagSettings style = runtime.pluginConfig().nametag();
         if (!visible) {
             entityGroup.configureNametag(null, 0.0f, 1.0f, style);
             return;
         }
-        Player owner = owner();
-        String ownerName = owner != null ? owner.getName() : "";
-        Component petDisplay = runtime.messageService().deserialize(definition.displayName());
-        boolean allowMini = runtime.pluginConfig().nickname().allowMiniMessage();
-        boolean hasCustomNick = nickname != null && !nickname.isBlank();
-
+        CompiledPlaceholderTemplate formatTpl = ensureCompiledNametagFormat(style);
+        Component preRendered = this.ownerThreadRenderedNametag;
         Component component;
-        if (hasCustomNick || style.applyFormatWithoutNickname()) {
-            var nickResolver = hasCustomNick
-                ? (allowMini ? MessageBundle.parsed("nickname", nickname) : MessageBundle.unparsed("nickname", nickname))
-                : MessageBundle.parsed("nickname", definition.displayName());
-            component = runtime.messageService().deserialize(
-                style.format(),
-                nickResolver,
-                MessageBundle.unparsed("owner", ownerName),
-                MessageBundle.component("pet", petDisplay),
-                MessageBundle.unparsed("pet_id", definition.id())
-            );
+        if (preRendered != null) {
+            component = preRendered;
         } else {
-            component = petDisplay;
+            ExternalPlaceholderBackend extBackend = runtime.pluginConfig().hooks().parseExternalPlaceholders()
+                ? runtime.messageService().externalPlaceholderBackend()
+                : null;
+            // Strictly uses pre-evaluated String[] snapshots from owner's entity thread (never calls PAPI on EventLoop!)
+            component = buildNametagComponent(
+                style, formatTpl, nickname, this.cachedOwnerName, extBackend, null,
+                this.lastDisplayExtVals, this.lastFormatExtVals
+            );
         }
         float yOffset = definition.nametagYOffsetOverride() != null
             ? definition.nametagYOffsetOverride()
@@ -857,6 +948,41 @@ public final class ActivePetImpl implements ActivePet {
                 : style.yOffset());
         float tagScale = (float) Math.max(style.minScale(), appearance.scale() + style.scaleBonus());
         entityGroup.configureNametag(component, yOffset, tagScale, style);
+    }
+
+    private Component buildNametagComponent(
+        MainConfig.NametagSettings style,
+        CompiledPlaceholderTemplate formatTpl,
+        @Nullable String nickname,
+        String ownerName,
+        @Nullable ExternalPlaceholderBackend extBackend,
+        @Nullable Player ownerForNativeTags,
+        @Nullable String[] dispVals,
+        @Nullable String[] fmtVals
+    ) {
+        var mm = net.kyori.adventure.text.minimessage.MiniMessage.miniMessage();
+        Component petDisplay = (extBackend != null && dispVals != null && !compiledDisplayName.isStatic())
+            ? compiledDisplayName.renderComponentFromValues(dispVals, extBackend, ownerForNativeTags, ownerForNativeTags, mm)
+            : runtime.messageService().deserialize(definition.displayName());
+        boolean allowMini = runtime.pluginConfig().nickname().allowMiniMessage();
+        boolean hasCustomNick = nickname != null && !nickname.isBlank();
+
+        if (!hasCustomNick && !style.applyFormatWithoutNickname()) {
+            return petDisplay;
+        }
+        var nickResolver = hasCustomNick
+            ? (allowMini ? MessageBundle.parsed("nickname", nickname) : MessageBundle.unparsed("nickname", nickname))
+            : MessageBundle.component("nickname", petDisplay);
+        var localResolvers = net.kyori.adventure.text.minimessage.tag.resolver.TagResolver.resolver(
+            nickResolver,
+            MessageBundle.unparsed("owner", ownerName),
+            MessageBundle.component("pet", petDisplay),
+            MessageBundle.unparsed("pet_id", definition.id())
+        );
+        if (extBackend != null && fmtVals != null && !formatTpl.isStatic()) {
+            return formatTpl.renderComponentFromValues(fmtVals, extBackend, ownerForNativeTags, ownerForNativeTags, mm, localResolvers);
+        }
+        return runtime.messageService().deserialize(style.format(), localResolvers);
     }
 
     @Override

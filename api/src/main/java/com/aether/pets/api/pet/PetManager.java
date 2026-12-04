@@ -17,11 +17,19 @@ public interface PetManager {
 
     Collection<PetDefinition> getDefinitions();
 
+    default int getDefinitionCount() {
+        return getDefinitions().size();
+    }
+
     List<PetDefinition> getUnlockedDefinitions(Player player);
 
     Optional<ActivePet> getActivePet(UUID ownerUuid);
 
     Collection<ActivePet> getActivePets();
+
+    default int getActivePetCount() {
+        return getActivePets().size();
+    }
 
     Optional<UserPetData> getUserData(UUID ownerUuid);
 

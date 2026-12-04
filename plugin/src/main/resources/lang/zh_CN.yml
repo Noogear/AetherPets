@@ -98,8 +98,6 @@ debug:
   pet-detail: '<gray>当前宠物: <yellow><pet></yellow> <dark_gray>| <gray>实体: <white><entity></white> <dark_gray>| <gray>坐标: <white><x>, <y>, <z></white> <dark_gray>| <gray>可见玩家: <white><viewers></white> <dark_gray>| <gray>动作: <white><action>'
   footer: '<dark_gray>──────────────────────────────────'
   label-permission: '权限后端 (permission)'
-  backend-lp-cached: 'LuckPerms (CachedData + 事件失效缓存)'
-  backend-lp-direct: 'LuckPerms (CachedData)'
   backend-bukkit-cached: 'Bukkit (TTL={ttl}ms 缓存)'
   backend-bukkit-direct: 'Bukkit (直连检查)'
 
@@ -185,3 +183,39 @@ diagnostics:
   action-unknown-op: '动作 ''{id}'' 未知脚本指令 ''{verb}'''
   action-unknown-sound: '动作 ''{id}'' 未知音效 ''{sound}''。'
   action-unknown-particle: '动作 ''{id}'' 未知粒子类型 ''{particle}''。'
+
+command:
+  desc:
+    root: "打开宠物主菜单"
+    menu: "打开宠物管理菜单"
+    set: "切换当前宠物"
+    toggle: "切换宠物可见性"
+    show: "显示当前宠物"
+    hide: "隐藏当前宠物"
+    rename: "重命名宠物"
+    nametag-on: "显示宠物名牌"
+    nametag-off: "隐藏宠物名牌"
+    nametag-toggle: "切换宠物名牌显示"
+    random-on: "开启重生时随机选择宠物"
+    random-off: "关闭重生时随机选择宠物"
+    random-toggle: "切换重生时随机选择宠物"
+    action-stop: "停止当前宠物动作"
+    action-restore: "结束预览并恢复原有宠物"
+    action-list: "列出宠物或实体可用的动作"
+    action-test: "生成临时预览宠物来测试动作"
+    action-play: "按编号播放宠物动作"
+    equip-clear: "清除宠物的装备"
+    list: "列出所有已加载的宠物模板"
+    info: "查看宠物模板详情"
+    save: "异步保存已变更的宠物数据"
+    reload: "重载配置与宠物模板"
+    debug: "查看运行性能与分片诊断"
+  help-header: "<gradient:#38bdf8:#c084fc><bold>═══ /<root> 命令帮助</bold></gradient> <gray>(<page>/<total_pages> · 共 <total> 条)</gray>"
+  help-entry: " <btn_suggest:'/<root> <literal> ':'<gray>点击自动填充命令</gray>'><aqua>/<root> <usage></aqua></btn_suggest> <dark_gray>[<category>]</dark_gray> <gray><desc></gray>"
+  help-empty: "<gray>当前没有可用的子命令。"
+  help-prev: "<btn_run:'/<root> help <prev_page><cat_suffix>':'<aqua>上一页</aqua>'><yellow>[◀ 上一页]</yellow></btn_run>"
+  help-next: "<btn_run:'/<root> help <next_page><cat_suffix>':'<aqua>下一页</aqua>'><yellow>[下一页 ▶]</yellow></btn_run>"
+  category:
+    pet: "宠物"
+    action: "动作"
+    admin: "管理"

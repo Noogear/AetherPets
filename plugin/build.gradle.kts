@@ -27,11 +27,10 @@ dependencies {
 
     compileOnly(libs.paper.api)
     compileOnly(libs.packetevents.spigot)
-    compileOnly("me.clip:placeholderapi:2.11.6")
 
     testImplementation(libs.paper.api)
+    testImplementation("org.mockito:mockito-core:5.14.2")
     testImplementation(libs.packetevents.spigot)
-    testImplementation("me.clip:placeholderapi:2.11.6")
     testImplementation("io.netty:netty-buffer:4.1.115.Final")
     testImplementation(libs.sqlite.jdbc)
 }
@@ -50,7 +49,7 @@ extra["aetherRelocatePrefix"] = "com.aether.pets"
 extra["aetherMainClass"] = "com.aether.pets.AetherPetsPlugin"
 extra["aetherLoaderClass"] = "com.aether.pets.loader.AetherPetsLoader"
 extra["aetherLoaderExclude"] = "com/aether/pets/loader/**"
-extra["aetherRelocatePackages"] = listOf("config", "common", "loop", "runtime", "database", "packet", "hook", "item", "gui", "command", "math")
+extra["aetherRelocatePackages"] = listOf("config", "text", "prompt", "action", "common", "loop", "runtime", "database", "packet", "hook", "item", "gui", "command", "math")
 extra["aetherIncludeSparrow"] = true
 extra["aetherIncludeAsm"] = true
 extra["aetherSlimProjects"] = listOf(":api")

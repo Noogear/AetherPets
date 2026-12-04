@@ -18,7 +18,7 @@ import com.aether.pets.runtime.AetherPetsRuntime;
 import com.aether.item.InventoryDrops;
 import com.github.retrooper.packetevents.protocol.player.EquipmentSlot;
 import org.bukkit.Material;
-import com.aether.config.paper.SoundSpec;
+import com.aether.text.SoundSpec;
 import org.bukkit.entity.Player;
 import org.bukkit.inventory.ItemStack;
 

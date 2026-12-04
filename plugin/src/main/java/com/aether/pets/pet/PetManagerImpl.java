@@ -185,6 +185,11 @@ public final class PetManagerImpl implements PetManager {
     }
 
     @Override
+    public int getDefinitionCount() {
+        return runtime.pluginConfig().allPets().size();
+    }
+
+    @Override
     public List<PetDefinition> getUnlockedDefinitions(Player player) {
         return runtime.permissionService().getUnlockedDefinitions(
             player,
@@ -207,6 +212,11 @@ public final class PetManagerImpl implements PetManager {
     @Override
     public Collection<ActivePet> getActivePets() {
         return List.copyOf(activePets.values());
+    }
+
+    @Override
+    public int getActivePetCount() {
+        return activePets.size();
     }
 
     @Override
@@ -359,20 +369,24 @@ public final class PetManagerImpl implements PetManager {
         String trimmed = rawNickname == null ? "" : rawNickname.trim();
         boolean canColor = cfg.allowMiniMessage()
             && runtime.permissionService().hasPermission(player, "aetherpets.rename.color");
-        String visible = canColor
-            ? net.kyori.adventure.text.minimessage.MiniMessage.miniMessage().stripTags(trimmed)
-            : trimmed;
-
-        if (visible.length() < cfg.minLength()) {
-            msgs.send(player, "pet.rename-too-short",
-                com.aether.config.paper.MessageBundle.unparsed("min", String.valueOf(cfg.minLength())));
+        com.aether.text.SafeProfile profile = canColor
+            ? com.aether.text.SafeProfile.SAFE_USER
+            : com.aether.text.SafeProfile.PLAIN;
+        int maxRaw = Math.max(cfg.maxLength() * 8, 256);
+        var outcome = com.aether.text.SafeMiniMessage.parseAndValidate(
+            profile, trimmed, cfg.minLength(), cfg.maxLength(), maxRaw);
+        if (!outcome.isOk() || outcome.text() == null) {
+            switch (outcome.error()) {
+                case VISIBLE_TOO_SHORT -> msgs.send(player, "pet.rename-too-short",
+                    com.aether.config.paper.MessageBundle.unparsed("min", String.valueOf(cfg.minLength())));
+                case VISIBLE_TOO_LONG, RAW_TOO_LONG -> msgs.send(player, "pet.rename-too-long",
+                    com.aether.config.paper.MessageBundle.unparsed("max", String.valueOf(cfg.maxLength())));
+                case null -> {}
+            }
             return false;
         }
-        if (visible.length() > cfg.maxLength()) {
-            msgs.send(player, "pet.rename-too-long",
-                com.aether.config.paper.MessageBundle.unparsed("max", String.valueOf(cfg.maxLength())));
-            return false;
-        }
+        com.aether.text.SanitizedText sanitized = outcome.text();
+        String visible = sanitized.plain();
         if (!cfg.matchesAllowedPattern(visible)) {
             msgs.send(player, "pet.rename-invalid-chars");
             return false;
@@ -393,17 +407,14 @@ public final class PetManagerImpl implements PetManager {
             }
             renameCooldowns.put(player.getUniqueId(), now + cdSec * 1000L);
         }
-        String stored = (cfg.allowMiniMessage() && !canColor)
-            ? net.kyori.adventure.text.minimessage.MiniMessage.miniMessage().escapeTags(trimmed)
-            : trimmed;
+        String stored = canColor
+            ? sanitized.raw()
+            : (cfg.allowMiniMessage()
+                ? net.kyori.adventure.text.minimessage.MiniMessage.miniMessage().escapeTags(trimmed)
+                : trimmed);
         setNickname(player, stored);
-        if (canColor) {
-            msgs.send(player, "pet.renamed",
-                com.aether.config.paper.MessageBundle.component("nickname", msgs.deserialize(stored)));
-        } else {
-            msgs.send(player, "pet.renamed",
-                com.aether.config.paper.MessageBundle.unparsed("nickname", trimmed));
-        }
+        msgs.send(player, "pet.renamed",
+            com.aether.config.paper.MessageBundle.component("nickname", sanitized.component()));
         return true;
     }
 

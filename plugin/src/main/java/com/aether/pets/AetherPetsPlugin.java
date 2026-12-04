@@ -1,6 +1,8 @@
 package com.aether.pets;
 
-import com.aether.command.AetherCommandRegistrar;
+import com.aether.command.AetherCommands;
+import com.aether.command.bridge.AetherCommandBridge;
+import com.aether.command.spi.CommandMessages;
 import com.aether.pets.api.AetherPetsAPI;
 import com.aether.pets.listener.PluginEventBridge;
 import com.aether.pets.command.AetherPetsCommand;
@@ -28,9 +30,15 @@ public final class AetherPetsPlugin extends JavaPlugin {
         Bukkit.getPluginManager().registerEvents(new PluginEventBridge(runtime), this);
         PacketEvents.getAPI().getEventManager().registerListener(runtime.interactionRouter());
 
-        AetherCommandRegistrar commandRegistrar = new AetherCommandRegistrar();
-        new AetherPetsCommand(runtime).register(commandRegistrar);
-        commandRegistrar.attachToLifecycle(this);
+        AetherCommands commands = AetherCommands.builder(this)
+            .messages(AetherCommandBridge.messages(runtime.messageService(), java.util.Map.of(
+                CommandMessages.KEY_NO_PERMISSION, "common.no-permission",
+                CommandMessages.KEY_PLAYER_ONLY, "common.player-only"
+            )))
+            .permissions(runtime.permissionService()::hasPermission)
+            .build();
+        new AetherPetsCommand(runtime).registerInto(commands);
+        commands.attachToLifecycle();
 
         AetherPetsAPI.setProvider(runtime);
         runtime.restoreOnlinePlayers();

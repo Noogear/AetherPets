@@ -98,8 +98,6 @@ debug:
   pet-detail: '<gray>Pet: <yellow><pet></yellow> <dark_gray>| <gray>Entity: <white><entity></white> <dark_gray>| <gray>Pos: <white><x>, <y>, <z></white> <dark_gray>| <gray>Viewers: <white><viewers></white> <dark_gray>| <gray>Action: <white><action>'
   footer: '<dark_gray>──────────────────────────────────'
   label-permission: 'Permission Backend'
-  backend-lp-cached: 'LuckPerms (CachedData + Event Cache)'
-  backend-lp-direct: 'LuckPerms (CachedData)'
   backend-bukkit-cached: 'Bukkit (TTL={ttl}ms Cache)'
   backend-bukkit-direct: 'Bukkit (Direct)'
 
@@ -185,3 +183,39 @@ diagnostics:
   action-unknown-op: 'Action ''{id}'' unknown script verb ''{verb}'''
   action-unknown-sound: 'Action ''{id}'' unknown sound ''{sound}''.'
   action-unknown-particle: 'Action ''{id}'' unknown particle type ''{particle}''.'
+
+command:
+  desc:
+    root: "Open the pet menu"
+    menu: "Open the pet control menu"
+    set: "Switch active pet"
+    toggle: "Toggle pet visibility"
+    show: "Show your active pet"
+    hide: "Hide your active pet"
+    rename: "Rename your pet"
+    nametag-on: "Show pet nametag"
+    nametag-off: "Hide pet nametag"
+    nametag-toggle: "Toggle pet nametag"
+    random-on: "Enable random pet on respawn"
+    random-off: "Disable random pet on respawn"
+    random-toggle: "Toggle random pet on respawn"
+    action-stop: "Stop current pet action"
+    action-restore: "Restore persisted pet after preview"
+    action-list: "List available actions for a pet or entity"
+    action-test: "Spawn ephemeral preview pet for testing actions"
+    action-play: "Play a pet action by ID"
+    equip-clear: "Clear equipped items on your pet"
+    list: "List all loaded pet definitions"
+    info: "Inspect a pet definition"
+    save: "Flush dirty pet data asynchronously"
+    reload: "Reload configs and pet templates"
+    debug: "Show runtime performance & shard diagnostics"
+  help-header: "<gradient:#38bdf8:#c084fc><bold>═══ /<root> Help</bold></gradient> <gray>(<page>/<total_pages> · <total> commands)</gray>"
+  help-entry: " <btn_suggest:'/<root> <literal> ':'<gray>Click to fill command</gray>'><aqua>/<root> <usage></aqua></btn_suggest> <dark_gray>[<category>]</dark_gray> <gray><desc></gray>"
+  help-empty: "<gray>No available subcommands."
+  help-prev: "<btn_run:'/<root> help <prev_page><cat_suffix>':'<aqua>Previous page</aqua>'><yellow>[◀ Previous page]</yellow></btn_run>"
+  help-next: "<btn_run:'/<root> help <next_page><cat_suffix>':'<aqua>Next page</aqua>'><yellow>[Next page ▶]</yellow></btn_run>"
+  category:
+    pet: "Pets"
+    action: "Actions"
+    admin: "Administration"

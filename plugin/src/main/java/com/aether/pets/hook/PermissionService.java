@@ -1,7 +1,5 @@
 package com.aether.pets.hook;
 
-import com.aether.hook.permission.LuckPermsBridge;
-
 import com.aether.pets.api.pet.PetDefinition;
 import com.aether.pets.config.MainConfig;
 import org.bukkit.command.CommandSender;
@@ -11,34 +9,22 @@ import org.jetbrains.annotations.Nullable;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.List;
-import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Predicate;
 import java.util.function.Supplier;
 
 /**
- * High-performance permission resolver supporting configurable LuckPerms {@code CachedPermissionData}
- * direct lookups plus event-driven (or short-TTL fallback) unlocked-pet list caching.
+ * Pure Bukkit permission resolver with configurable short-TTL per-player unlocked-pet
+ * snapshot caching to avoid repeated full catalog scans when opening menus or tab-completing.
  */
 public final class PermissionService {
 
-    private final @Nullable LuckPermsBridge luckPermsBridge;
     private final Supplier<MainConfig.PermissionSettings> settingsSupplier;
     private final ConcurrentHashMap<UUID, CachedUnlockedPets> unlockedCache = new ConcurrentHashMap<>();
 
-    public PermissionService(
-        @Nullable LuckPermsBridge luckPermsBridge,
-        Supplier<MainConfig.PermissionSettings> settingsSupplier
-    ) {
-        this.luckPermsBridge = luckPermsBridge;
+    public PermissionService(Supplier<MainConfig.PermissionSettings> settingsSupplier) {
         this.settingsSupplier = settingsSupplier;
-    }
-
-    public boolean isLuckPermsActive() {
-        return settingsSupplier.get().useLuckperms()
-            && luckPermsBridge != null
-            && luckPermsBridge.isAvailable();
     }
 
     public String backendDescription() {
@@ -51,25 +37,15 @@ public final class PermissionService {
 
     public String backendDescription(@Nullable com.aether.config.paper.MessageBundle messages, @Nullable java.util.Locale locale) {
         MainConfig.PermissionSettings settings = settingsSupplier.get();
-        if (isLuckPermsActive()) {
-            if (messages != null) {
-                String k = settings.cacheUnlockedPets() ? "debug.backend-lp-cached" : "debug.backend-lp-direct";
-                String v = messages.raw(locale, k);
-                if (!v.isEmpty()) return v;
-            }
-            return settings.cacheUnlockedPets()
-                ? "LuckPerms (CachedData + Event Cache)"
-                : "LuckPerms (CachedData)";
-        }
         if (messages != null) {
             String k = settings.cacheUnlockedPets() ? "debug.backend-bukkit-cached" : "debug.backend-bukkit-direct";
             String v = messages.raw(locale, k);
             if (!v.isEmpty()) {
-                return v.replace("{ttl}", String.valueOf(settings.fallbackCacheTtlMs()));
+                return v.replace("{ttl}", String.valueOf(settings.cacheTtlMs()));
             }
         }
         return settings.cacheUnlockedPets()
-            ? "Bukkit (TTL=" + settings.fallbackCacheTtlMs() + "ms Cache)"
+            ? "Bukkit (TTL=" + settings.cacheTtlMs() + "ms Cache)"
             : "Bukkit (Direct)";
     }
 
@@ -80,18 +56,12 @@ public final class PermissionService {
         if (permission == null || permission.isBlank()) {
             return true;
         }
-        if (sender instanceof Player player && isLuckPermsActive()) {
-            Optional<Boolean> lpResult = luckPermsBridge.checkPermission(player.getUniqueId(), permission);
-            if (lpResult.isPresent()) {
-                return lpResult.get();
-            }
-        }
         return sender.hasPermission(permission);
     }
 
     /**
      * Returns all unlocked and server-supported pet definitions for {@code player}, using an O(1)
-     * per-player snapshot cache invalidated immediately by LuckPerms recalculations or catalog reloads.
+     * short-TTL per-player snapshot cache invalidated on catalog reloads or player logout.
      */
     public List<PetDefinition> getUnlockedDefinitions(
         Player player,
@@ -105,18 +75,13 @@ public final class PermissionService {
         }
 
         UUID uuid = player.getUniqueId();
-        boolean lpActive = isLuckPermsActive();
-        long nowMs = lpActive ? 0L : System.currentTimeMillis();
-        long ttlMs = settings.fallbackCacheTtlMs();
+        long nowMs = System.currentTimeMillis();
+        long ttlMs = settings.cacheTtlMs();
 
         CachedUnlockedPets cached = unlockedCache.get(uuid);
-        if (cached != null && cached.revision == catalogRevision) {
-            if (lpActive) {
-                return cached.definitions;
-            }
-            if (ttlMs > 0L && (nowMs - cached.populatedAtMs) < ttlMs) {
-                return cached.definitions;
-            }
+        if (cached != null && cached.revision == catalogRevision
+            && ttlMs > 0L && (nowMs - cached.populatedAtMs) < ttlMs) {
+            return cached.definitions;
         }
 
         List<PetDefinition> computed = evaluateUnlocked(player, allDefinitions, serverSupportFilter);
@@ -153,9 +118,6 @@ public final class PermissionService {
 
     public void close() {
         unlockedCache.clear();
-        if (luckPermsBridge != null) {
-            luckPermsBridge.close();
-        }
     }
 
     private record CachedUnlockedPets(List<PetDefinition> definitions, long revision, long populatedAtMs) {

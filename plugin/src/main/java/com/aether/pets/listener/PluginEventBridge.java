@@ -47,6 +47,7 @@ public final class PluginEventBridge implements Listener {
     @EventHandler(priority = EventPriority.MONITOR)
     public void onJoin(PlayerJoinEvent event) {
         Player player = event.getPlayer();
+        runtime.skinService().refreshIfChanged(player);
         runtime.viewerTracker().refreshPlayerUser(player, player.getLocation());
 
         PetManagerImpl petManager = runtime.petManagerImpl();
@@ -86,6 +87,9 @@ public final class PluginEventBridge implements Listener {
     public void onRespawn(PlayerRespawnEvent event) {
         Player player = event.getPlayer();
         PetManagerImpl petManager = runtime.petManagerImpl();
+        if (runtime.skinService().refreshIfChanged(player)) {
+            petManager.refreshLiveSkin(player.getUniqueId());
+        }
         petManager.getUserData(player.getUniqueId()).ifPresent(data -> {
             if (!data.enabled()) {
                 return;
@@ -111,6 +115,9 @@ public final class PluginEventBridge implements Listener {
         runtime.viewerTracker().refreshPlayerUser(player, player.getLocation());
 
         PetManagerImpl petManager = runtime.petManagerImpl();
+        if (runtime.skinService().refreshIfChanged(player)) {
+            petManager.refreshLiveSkin(player.getUniqueId());
+        }
         String worldName = player.getWorld().getName();
         if (!runtime.pluginConfig().settings().isWorldAllowed(worldName)) {
             petManager.despawnPet(player.getUniqueId());
