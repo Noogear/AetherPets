@@ -848,9 +848,7 @@ public final class ActivePetImpl implements ActivePet {
         if (compiledDisplayName.isStatic() && formatTpl.isStatic()) {
             return false;
         }
-        ExternalPlaceholderBackend extBackend = runtime.pluginConfig().hooks().parseExternalPlaceholders()
-            ? runtime.messageService().externalPlaceholderBackend()
-            : null;
+        ExternalPlaceholderBackend extBackend = runtime.messageService().externalPlaceholderBackend();
         if (extBackend == null || !extBackend.isAvailable()) {
             return false;
         }
@@ -892,9 +890,7 @@ public final class ActivePetImpl implements ActivePet {
         if (preRendered != null) {
             component = preRendered;
         } else {
-            ExternalPlaceholderBackend extBackend = runtime.pluginConfig().hooks().parseExternalPlaceholders()
-                ? runtime.messageService().externalPlaceholderBackend()
-                : null;
+            ExternalPlaceholderBackend extBackend = runtime.messageService().externalPlaceholderBackend();
             // Strictly uses pre-evaluated String[] snapshots from owner's entity thread (never calls PAPI on EventLoop!)
             component = buildNametagComponent(
                 style, formatTpl, nickname, this.cachedOwnerName, extBackend, null,

@@ -22,7 +22,6 @@ import com.aether.pets.appearance.EyeHeightRegistry;
 import com.aether.packet.PacketItemFactory;
 import com.aether.pets.config.MainConfig;
 import com.aether.config.paper.MessageBundle;
-import com.aether.text.placeholder.ExternalPlaceholderBackend;
 import com.aether.pets.config.PluginConfig;
 import com.aether.pets.gui.PetMenuGui;
 import com.aether.pets.interaction.DefaultInteractionHandlers;
@@ -41,9 +40,11 @@ import com.aether.packet.EntityIdAllocator;
 import com.aether.packet.MetadataSchemaRegistry;
 import com.aether.packet.PacketDispatcher;
 import com.aether.hook.DeferredPluginHook;
-import com.aether.hook.placeholder.ModularPlaceholderBridge;
+import com.aether.hook.placeholder.AetherPlaceholders;
+import com.aether.text.placeholder.registry.CachePolicy;
+import com.aether.text.placeholder.registry.CompiledExpansion;
+import com.aether.text.placeholder.registry.PlaceholderPolicy;
 import com.aether.item.CustomItemRegistry;
-import com.aether.item.GuiItems;
 import com.aether.pets.hook.PermissionService;
 import com.aether.pets.pet.PetManagerImpl;
 import com.aether.runtime.scheduler.AetherScheduler;
@@ -98,8 +99,7 @@ public final class AetherPetsRuntime implements AetherPetsAPI.Provider {
     private PermissionService permissionService;
     private @Nullable com.aether.hook.permission.UnifiedPermissionService unifiedPermissions;
     private DeclarativeMenuHost menuHost;
-    private ModularPlaceholderBridge placeholderBridge;
-    private volatile @Nullable AutoCloseable placeholderHandle;
+    private CompiledExpansion placeholders;
     private final ConcurrentHashMap<String, String> plainDisplayNameCache = new ConcurrentHashMap<>();
     private final ConcurrentHashMap<String, String> plainStatusLabelCache = new ConcurrentHashMap<>();
 
@@ -193,13 +193,7 @@ public final class AetherPetsRuntime implements AetherPetsAPI.Provider {
 
         this.petManager = new PetManagerImpl(this);
         this.permissionService = new PermissionService(() -> pluginConfig.permissions());
-        this.placeholderBridge = new ModularPlaceholderBridge(
-            "aetherpets",
-            "AetherPets",
-            plugin.getPluginMeta().getVersion()
-        );
-        this.placeholderBridge.setRootResolver(this::resolvePlaceholder);
-        this.placeholderBridge.setOutboundCacheTtlMs(3_000L);
+        this.placeholders = registerPlaceholders();
         if (Bukkit.getServer() != null) {
             this.unifiedPermissions = new com.aether.hook.permission.UnifiedPermissionService(plugin);
             this.unifiedPermissions.onPermissionRecalculate(pid -> {
@@ -208,23 +202,6 @@ public final class AetherPetsRuntime implements AetherPetsAPI.Provider {
                 invalidatePlayerPlaceholders(pid);
             });
         }
-        this.placeholderBridge.registerPlaceholderDocs(List.of(
-            "%aetherpets_total_count%",
-            "%aetherpets_active_count%",
-            "%aetherpets_pet%",
-            "%aetherpets_pet_id%",
-            "%aetherpets_pet_name%",
-            "%aetherpets_pet_display%",
-            "%aetherpets_nickname%",
-            "%aetherpets_enabled%",
-            "%aetherpets_enabled_status%",
-            "%aetherpets_active%",
-            "%aetherpets_nametag_visible%",
-            "%aetherpets_random%",
-            "%aetherpets_unlocked_count%",
-            "%aetherpets_current_action%",
-            "%aetherpets_has_pet_<id>%"
-        ));
         this.interactionRouter.setOwnerPulseSink(
             (ownerUuid, bit) -> petManager.emitOwnerPulse(ownerUuid, OwnerStateChannel.PULSE_SWING)
         );
@@ -237,34 +214,10 @@ public final class AetherPetsRuntime implements AetherPetsAPI.Provider {
 
     private void refreshOptionalHooks() {
         var hooksCfg = pluginConfig.hooks();
-        if (hooksCfg.placeholderApiEnabled()) {
-            if (placeholderHandle == null && placeholderBridge != null) {
-                this.placeholderHandle = placeholderBridge.attachToPlugin(plugin);
-            }
-        } else {
-            unregisterPlaceholderHook();
-        }
-        ExternalPlaceholderBackend extBackend = hooksCfg.parseExternalPlaceholders()
-            ? ModularPlaceholderBridge.attachExternalEngine(plugin)
-            : null;
-        if (messageService != null) {
-            messageService.setExternalPlaceholderBackend(extBackend);
-        }
-        GuiItems.setExternalPlaceholderBackend(plugin, extBackend);
-        if (!hooksCfg.parseExternalPlaceholders()) {
-            ModularPlaceholderBridge.detachExternalEngine(plugin);
-        }
-    }
-
-    private void unregisterPlaceholderHook() {
-        AutoCloseable handle = this.placeholderHandle;
-        if (handle != null) {
-            this.placeholderHandle = null;
-            try {
-                handle.close();
-            } catch (Throwable ignored) {
-            }
-        }
+        if (placeholders != null) placeholders.setExportToPapi(hooksCfg.placeholderApiEnabled());
+        var policy = hooksCfg.parseExternalPlaceholders() ? PlaceholderPolicy.ALL : PlaceholderPolicy.LOCAL_ONLY;
+        AetherPlaceholders.setPolicy(plugin, policy);
+        if (messageService != null) messageService.setPlaceholderPolicy(policy);
     }
 
     public void restoreOnlinePlayers() {
@@ -306,8 +259,8 @@ public final class AetherPetsRuntime implements AetherPetsAPI.Provider {
             }
             plainDisplayNameCache.clear();
             plainStatusLabelCache.clear();
-            if (placeholderBridge != null) {
-                placeholderBridge.invalidateCache();
+            if (placeholders != null) {
+                placeholders.invalidateTag(null);
             }
             return new CombinedReloadResult(msgRes, cfgReport);
         }).thenApply(result -> {
@@ -324,8 +277,8 @@ public final class AetherPetsRuntime implements AetherPetsAPI.Provider {
     }
 
     public void invalidatePlayerPlaceholders(@Nullable UUID playerId) {
-        if (placeholderBridge != null && playerId != null) {
-            placeholderBridge.invalidatePlayer(playerId, null);
+        if (placeholders != null && playerId != null) {
+            placeholders.invalidatePlayer(playerId, null);
         }
     }
 
@@ -337,12 +290,6 @@ public final class AetherPetsRuntime implements AetherPetsAPI.Provider {
             }
             unifiedPermissions = null;
         }
-        unregisterPlaceholderHook();
-        if (messageService != null) {
-            messageService.setExternalPlaceholderBackend(null);
-        }
-        GuiItems.setExternalPlaceholderBackend(plugin, null);
-        ModularPlaceholderBridge.detachExternalEngine(plugin);
         DeferredPluginHook.detachAll(plugin);
         PetMenuGui.invalidateCache();
         if (permissionService != null) {
@@ -389,96 +336,100 @@ public final class AetherPetsRuntime implements AetherPetsAPI.Provider {
         ));
     }
 
-    private @Nullable String resolvePlaceholder(@Nullable OfflinePlayer offlinePlayer, String key) {
-        if (key == null || key.isEmpty()) {
-            return null;
-        }
-        if ("total_count".equals(key)) {
-            return String.valueOf(petManager.getDefinitionCount());
-        }
-        if ("active_count".equals(key)) {
-            return String.valueOf(petManager.getActivePetCount());
-        }
-        if (offlinePlayer == null) {
-            return "";
-        }
+    private CompiledExpansion registerPlaceholders() {
+        var expansion = AetherPlaceholders.register(plugin, "aetherpets", pluginConfig.hooks().placeholderApiEnabled());
+        var cached = CachePolicy.player(3_000);
+        expansion.module("", "core")
+                .global("total_count", CachePolicy.none(), c -> String.valueOf(petManager.getDefinitionCount()))
+                .global("active_count", CachePolicy.none(), c -> String.valueOf(petManager.getActivePetCount()))
+                .player("pet", CachePolicy.none(), c -> selectedId(c.player()))
+                .player("pet_id", CachePolicy.none(), c -> selectedId(c.player()))
+                .player("selected_pet", CachePolicy.none(), c -> selectedId(c.player()))
+                .player("pet_name", cached, c -> {
+                    if (c.player() == null) return "";
+                    UUID ownerId = c.player().getUniqueId();
+                    String petId = resolveSelectedPetId(ownerId);
+                    PetDefinition def = petId != null ? petManager.getDefinition(petId).orElse(null) : null;
+                    return def != null ? plainDisplayName(def.displayName()) : (petId != null ? petId : "");
+                })
+                .player("pet_display", CachePolicy.none(), c -> {
+                    if (c.player() == null) return "";
+                    UUID ownerId = c.player().getUniqueId();
+                    String petId = resolveSelectedPetId(ownerId);
+                    PetDefinition def = petId != null ? petManager.getDefinition(petId).orElse(null) : null;
+                    return def != null ? def.displayName() : (petId != null ? petId : "");
+                })
+                .player("nickname", cached, c -> {
+                    if (c.player() == null) return "";
+                    UUID ownerId = c.player().getUniqueId();
+                    UserPetData data = petManager.getUserData(ownerId).orElse(null);
+                    if (data != null && data.nickname() != null && !data.nickname().isBlank()) {
+                        return data.nickname();
+                    }
+                    String petId = resolveSelectedPetId(ownerId, data);
+                    PetDefinition def = petId != null ? petManager.getDefinition(petId).orElse(null) : null;
+                    return def != null ? plainDisplayName(def.displayName()) : "";
+                })
+                .player("enabled", CachePolicy.none(), c -> {
+                    if (c.player() == null) return "";
+                    UUID ownerId = c.player().getUniqueId();
+                    UserPetData data = petManager.getUserData(ownerId).orElse(null);
+                    boolean enabled = data != null ? data.enabled() : pluginConfig.settings().defaultEnabled();
+                    return String.valueOf(enabled);
+                })
+                .player("enabled_status", CachePolicy.none(), c -> {
+                    if (c.player() == null) return "";
+                    UUID ownerId = c.player().getUniqueId();
+                    UserPetData data = petManager.getUserData(ownerId).orElse(null);
+                    boolean enabled = data != null ? data.enabled() : pluginConfig.settings().defaultEnabled();
+                    Player online = c.onlinePlayer();
+                    Locale locale = online != null ? online.locale() : null;
+                    return plainStatusLabel(locale, enabled);
+                })
+                .player("active", CachePolicy.none(), c -> {
+                    if (c.player() == null) return "";
+                    UUID ownerId = c.player().getUniqueId();
+                    ActivePet activePet = petManager.getActivePet(ownerId).orElse(null);
+                    return String.valueOf(activePet != null && activePet.isSpawned());
+                })
+                .player("nametag_visible", CachePolicy.none(), c -> {
+                    if (c.player() == null) return "";
+                    UUID ownerId = c.player().getUniqueId();
+                    UserPetData data = petManager.getUserData(ownerId).orElse(null);
+                    boolean vis = data != null ? data.nicknameVisible() : pluginConfig.settings().defaultNicknameVisible();
+                    return String.valueOf(vis);
+                })
+                .player("random", CachePolicy.none(), c -> {
+                    if (c.player() == null) return "";
+                    UUID ownerId = c.player().getUniqueId();
+                    UserPetData data = petManager.getUserData(ownerId).orElse(null);
+                    return String.valueOf(data != null && data.randomOnRespawn());
+                })
+                .player("unlocked_count", cached, c -> {
+                    if (c.player() == null) return "";
+                    Player online = c.onlinePlayer();
+                    return online != null ? String.valueOf(petManager.getUnlockedDefinitions(online).size()) : "0";
+                })
+                .player("current_action", CachePolicy.none(), c -> {
+                    if (c.player() == null) return "";
+                    UUID ownerId = c.player().getUniqueId();
+                    ActivePet activePet = petManager.getActivePet(ownerId).orElse(null);
+                    return activePet == null
+                        ? ""
+                        : activePet.actionMachine().getCurrentAction().map(PetAction::id).orElse("");
+                })
+                .pattern("has_pet_{id}", CachePolicy.none(), (c, args) -> {
+                    Player online = c.onlinePlayer();
+                    PetDefinition target = petManager.getDefinition(args.stringAt(0)).orElse(null);
+                    return String.valueOf(online != null && target != null
+                            && permissionService.hasPermission(online, target.permission()));
+                })
+                .register();
+        return expansion;
+    }
 
-        UUID ownerId = offlinePlayer.getUniqueId();
-        return switch (key) {
-            case "pet", "pet_id", "selected_pet" -> {
-                String petId = resolveSelectedPetId(ownerId);
-                yield petId != null ? petId : "";
-            }
-            case "pet_name" -> {
-                String petId = resolveSelectedPetId(ownerId);
-                PetDefinition def = petId != null ? petManager.getDefinition(petId).orElse(null) : null;
-                yield def != null ? plainDisplayName(def.displayName()) : (petId != null ? petId : "");
-            }
-            case "pet_display" -> {
-                String petId = resolveSelectedPetId(ownerId);
-                PetDefinition def = petId != null ? petManager.getDefinition(petId).orElse(null) : null;
-                yield def != null ? def.displayName() : (petId != null ? petId : "");
-            }
-            case "nickname" -> {
-                UserPetData data = petManager.getUserData(ownerId).orElse(null);
-                if (data != null && data.nickname() != null && !data.nickname().isBlank()) {
-                    yield data.nickname();
-                }
-                String petId = resolveSelectedPetId(ownerId, data);
-                PetDefinition def = petId != null ? petManager.getDefinition(petId).orElse(null) : null;
-                yield def != null ? plainDisplayName(def.displayName()) : "";
-            }
-            case "enabled" -> {
-                UserPetData data = petManager.getUserData(ownerId).orElse(null);
-                boolean enabled = data != null ? data.enabled() : pluginConfig.settings().defaultEnabled();
-                yield String.valueOf(enabled);
-            }
-            case "enabled_status" -> {
-                UserPetData data = petManager.getUserData(ownerId).orElse(null);
-                boolean enabled = data != null ? data.enabled() : pluginConfig.settings().defaultEnabled();
-                Player online = offlinePlayer.getPlayer();
-                Locale locale = online != null ? online.locale() : null;
-                yield plainStatusLabel(locale, enabled);
-            }
-            case "active" -> {
-                ActivePet activePet = petManager.getActivePet(ownerId).orElse(null);
-                yield String.valueOf(activePet != null && activePet.isSpawned());
-            }
-            case "nametag_visible" -> {
-                UserPetData data = petManager.getUserData(ownerId).orElse(null);
-                boolean vis = data != null ? data.nicknameVisible() : pluginConfig.settings().defaultNicknameVisible();
-                yield String.valueOf(vis);
-            }
-            case "random" -> {
-                UserPetData data = petManager.getUserData(ownerId).orElse(null);
-                yield String.valueOf(data != null && data.randomOnRespawn());
-            }
-            case "unlocked_count" -> {
-                Player online = offlinePlayer.getPlayer();
-                yield online != null ? String.valueOf(petManager.getUnlockedDefinitions(online).size()) : "0";
-            }
-            case "current_action" -> {
-                ActivePet activePet = petManager.getActivePet(ownerId).orElse(null);
-                yield activePet == null
-                    ? ""
-                    : activePet.actionMachine().getCurrentAction().map(PetAction::id).orElse("");
-            }
-            default -> {
-                if (key.startsWith("has_pet_")) {
-                    Player online = offlinePlayer.getPlayer();
-                    if (online == null) {
-                        yield "false";
-                    }
-                    String targetPetId = key.substring("has_pet_".length());
-                    PetDefinition target = petManager.getDefinition(targetPetId).orElse(null);
-                    if (target == null) {
-                        yield "false";
-                    }
-                    yield String.valueOf(permissionService.hasPermission(online, target.permission()));
-                }
-                yield null;
-            }
-        };
+    private String selectedId(@Nullable OfflinePlayer player) {
+        return player == null ? "" : java.util.Objects.toString(resolveSelectedPetId(player.getUniqueId()), "");
     }
 
     private @Nullable String resolveSelectedPetId(UUID ownerId) {
@@ -516,10 +467,6 @@ public final class AetherPetsRuntime implements AetherPetsAPI.Provider {
                 messageService.raw(locale, enabled ? "status.enabled" : "status.disabled")
             ))
         );
-    }
-
-    public @Nullable ModularPlaceholderBridge placeholderBridge() {
-        return placeholderBridge;
     }
 
     private UserStorage createStorage(DatabaseConfig settings) {
