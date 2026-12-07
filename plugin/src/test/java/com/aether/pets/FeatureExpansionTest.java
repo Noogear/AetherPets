@@ -30,7 +30,7 @@ import com.aether.pets.packet.VirtualEntityGroup;
 import com.aether.pets.reaction.OwnerGestureDetector;
 import com.aether.pets.reaction.OwnerReactionController;
 import com.aether.loop.BackgroundIoExecutor;
-import com.aether.pets.runtime.OwnerStateBuffer;
+import com.aether.pets.runtime.OwnerStateChannel;
 import com.aether.hook.skin.SkinService;
 import com.aether.pets.storage.SqlUserStorage;
 import com.github.retrooper.packetevents.manager.server.ServerVersion;
@@ -64,7 +64,7 @@ class FeatureExpansionTest {
     void pillar1SkinServiceWorksNativelyWithSeededTexturesAndNamedSkins() {
         BackgroundIoExecutor io = new BackgroundIoExecutor("AetherPets-IO");
         try {
-            SkinService skinService = new SkinService(io);
+            SkinService skinService = new SkinService();
             assertTrue(skinService.resolveMirror(null).isEmpty());
             assertTrue(skinService.resolveByNameAsync("name:Notch").join().isEmpty());
 
@@ -84,16 +84,16 @@ class FeatureExpansionTest {
     @Test
     void pillar2EquipmentCapabilityResolvesValidSlotsAndPersistsCustomEquipment(@TempDir Path tempDir) {
         assertEquals(Optional.of(EquipmentSlot.HELMET),
-            EntityCapabilities.resolveTargetSlot(EntityTypes.PLAYER, Material.DIAMOND_HELMET));
+            EntityCapabilities.resolveEquipmentSlot(EntityTypes.PLAYER, org.bukkit.inventory.EquipmentSlot.HEAD, false));
         assertEquals(Optional.of(EquipmentSlot.CHEST_PLATE),
-            EntityCapabilities.resolveTargetSlot(EntityTypes.ARMOR_STAND, Material.ELYTRA));
+            EntityCapabilities.resolveEquipmentSlot(EntityTypes.ARMOR_STAND, org.bukkit.inventory.EquipmentSlot.CHEST, false));
         assertEquals(Optional.of(EquipmentSlot.MAIN_HAND),
-            EntityCapabilities.resolveTargetSlot(EntityTypes.ALLAY, Material.POPPY));
+            EntityCapabilities.resolveEquipmentSlot(EntityTypes.ALLAY, null, false));
         assertEquals(Optional.of(EquipmentSlot.BODY),
-            EntityCapabilities.resolveTargetSlot(EntityTypes.WOLF, Material.WOLF_ARMOR));
+            EntityCapabilities.resolveEquipmentSlot(EntityTypes.WOLF, org.bukkit.inventory.EquipmentSlot.BODY, false));
         assertEquals(Optional.of(EquipmentSlot.MAIN_HAND),
-            EntityCapabilities.resolveTargetSlot(EntityTypes.ITEM_DISPLAY, Material.AMETHYST_SHARD));
-        assertTrue(EntityCapabilities.resolveTargetSlot(EntityTypes.BEE, Material.DIAMOND_SWORD).isEmpty());
+            EntityCapabilities.resolveEquipmentSlot(EntityTypes.ITEM_DISPLAY, null, false));
+        assertTrue(EntityCapabilities.resolveEquipmentSlot(EntityTypes.BEE, null, false).isEmpty());
 
         BackgroundIoExecutor io = new BackgroundIoExecutor("AetherPets-IO");
         DatabaseConfig settings = DatabaseConfig.defaults("aetherpets", "SQLITE", "data/pets-test.db", 4);
@@ -117,7 +117,7 @@ class FeatureExpansionTest {
 
     @Test
     void pillar3ExpandedSpeciesActionsAndTimelineRollbackWorkCleanly() {
-        MetadataSchemaRegistry schema = new MetadataSchemaRegistry(ServerVersion.V_1_21_4);
+        MetadataSchemaRegistry schema = new MetadataSchemaRegistry(ServerVersion.V_26_3);
         ActionRegistryImpl registry = ActionRegistryImpl.loadClasspathDefaults(schema);
 
         EntityType[] newSpecies = {
@@ -175,7 +175,7 @@ class FeatureExpansionTest {
         assertEquals(OwnerGestureDetector.Gesture.SHAKE, detector.sample(30f, 0f));
 
         // 2. Reaction controller sustained debounce + release + impulse preemption
-        MetadataSchemaRegistry schema = new MetadataSchemaRegistry(ServerVersion.V_1_21_4);
+        MetadataSchemaRegistry schema = new MetadataSchemaRegistry(ServerVersion.V_26_3);
         ActionRegistryImpl registry = ActionRegistryImpl.loadClasspathDefaults(schema);
 
         VirtualEntityGroup wolfGroup = new VirtualEntityGroup(
@@ -217,12 +217,12 @@ class FeatureExpansionTest {
             reactionCfg,
             Map.of()
         );
-        OwnerStateBuffer.OwnerState state = new OwnerStateBuffer.OwnerState();
+        OwnerStateChannel.OwnerState state = new OwnerStateChannel.OwnerState();
         state.alive = true;
         state.hidden = false;
 
         // Holding sneak for < holdTicks must not fire yet
-        state.stateFlags = OwnerStateBuffer.FLAG_SNEAKING;
+        state.stateFlags = OwnerStateChannel.FLAG_SNEAKING;
         controller.tick(state, 0, cfg);
         controller.tick(state, 0, cfg);
         assertTrue(fsm.getCurrentAction().isEmpty());
@@ -239,7 +239,7 @@ class FeatureExpansionTest {
         assertTrue(fsm.getCurrentAction().isEmpty());
 
         // Consume impulse triggers Wolf begging (WOLF_BEGGING metadata set)
-        controller.tick(state, OwnerStateBuffer.PULSE_CONSUME, cfg);
+        controller.tick(state, OwnerStateChannel.PULSE_CONSUME, cfg);
         assertTrue(fsm.getCurrentAction().isPresent());
         assertEquals("react_beg_wolf", fsm.getCurrentAction().get().id());
         assertEquals(Boolean.TRUE, wolfGroup.primary().metadata().getRawValue(MetadataSchemaRegistry.WOLF_BEGGING));

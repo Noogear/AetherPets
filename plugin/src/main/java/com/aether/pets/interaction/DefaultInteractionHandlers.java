@@ -123,11 +123,8 @@ public final class DefaultInteractionHandlers {
 
                 playConfiguredSound(runtime, owner, settings.equipSound());
                 String localizedSlot = localizeSlot(runtime.messageService(), owner, slot);
-                net.kyori.adventure.text.Component itemComponent = (held.hasItemMeta()
-                    && held.getItemMeta().hasDisplayName()
-                    && held.getItemMeta().displayName() != null)
-                    ? held.getItemMeta().displayName()
-                    : net.kyori.adventure.text.Component.translatable(held);
+                var name = held.getData(io.papermc.paper.datacomponent.DataComponentTypes.CUSTOM_NAME);
+                var itemComponent = name != null ? name : net.kyori.adventure.text.Component.translatable(held);
                 runtime.messageService().send(
                     owner,
                     "pet.equipped",
@@ -140,30 +137,8 @@ public final class DefaultInteractionHandlers {
     }
 
     private static boolean isEquipItemAllowed(ItemStack item, MainConfig.EquipFilterSettings filter) {
-        if (!filter.isItemAllowed(item)) {
-            return false;
-        }
-        var meta = item.getItemMeta();
-        if (meta == null) {
-            return true;
-        }
-        if (filter.blockNamedItems() && meta.hasDisplayName()) {
-            return false;
-        }
-        if (filter.blockEnchantedItems() && meta.hasEnchants()) {
-            return false;
-        }
-        if (filter.blockCustomItems()) {
-            if (meta.hasItemModel() || !meta.getPersistentDataContainer().getKeys().isEmpty()) {
-                return false;
-            }
-            var cmd = meta.getCustomModelDataComponent();
-            if (!cmd.getFloats().isEmpty() || !cmd.getFlags().isEmpty()
-                || !cmd.getStrings().isEmpty() || !cmd.getColors().isEmpty()) {
-                return false;
-            }
-        }
-        return true;
+        return filter.isItemAllowed(item) && com.aether.item.ItemComponents.passesSafetyGuards(item,
+                filter.blockNamedItems(), filter.blockEnchantedItems(), false, filter.blockCustomItems());
     }
 
     private static void playConfiguredSound(AetherPetsRuntime runtime, Player owner, SoundSpec spec) {

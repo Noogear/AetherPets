@@ -1,3 +1,9 @@
+# ==============================================================================
+# AetherPets 实体高度与眼高基准表
+# 用途：决定各类生物作为浮空宠物时的默认悬浮高度、视线基准与头顶名牌垂直偏移
+# 单位：方块（格）；每个实体键名必须带有 minecraft: 前缀（例如 minecraft:allay）
+# 生效方式：修改后执行 /apets reload 即可重新加载；通常保持默认即可，无需手动调整
+# ==============================================================================
 minecraft:elder_guardian:
   height: 1.9975
   eye-height: 0.9987
@@ -197,8 +203,8 @@ minecraft:bee:
   height: 0.6
   eye-height: 0.3
 minecraft:hoglin:
-  height: 0.7
-  eye-height: 0.595
+  height: 1.4
+  eye-height: 1.19
 minecraft:piglin:
   height: 1.95
   eye-height: 1.79

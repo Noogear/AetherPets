@@ -3,7 +3,7 @@ package com.aether.pets;
 import com.aether.pets.api.math.Vec3;
 import com.aether.pets.navigation.RaycastObstacleAvoidance;
 import com.aether.packet.PacketDispatcher;
-import com.aether.pets.runtime.OwnerStateBuffer;
+import com.aether.pets.runtime.OwnerStateChannel;
 import com.aether.loop.ShardedEventLoop;
 import com.aether.loop.ShardedEventLoopGroup;
 import com.aether.loop.TickWheel;
@@ -15,7 +15,6 @@ import com.github.retrooper.packetevents.protocol.player.UserProfile;
 import com.github.retrooper.packetevents.wrapper.PacketWrapper;
 import com.github.retrooper.packetevents.wrapper.play.server.WrapperPlayServerBundle;
 import com.github.retrooper.packetevents.wrapper.play.server.WrapperPlayServerEntityHeadLook;
-import com.github.retrooper.packetevents.wrapper.play.server.WrapperPlayServerPlayerInfoUpdate;
 import com.github.retrooper.packetevents.wrapper.play.server.WrapperPlayServerSpawnEntity;
 import io.netty.buffer.ByteBuf;
 import io.netty.buffer.Unpooled;
@@ -70,10 +69,10 @@ class PetEventLoopTest {
             UUID healthyId = UUID.randomUUID();
             CountDownLatch healthyTicks = new CountDownLatch(3);
 
-            loop.registerTickable(faultyId, () -> {
+            loop.registerTickHandle(faultyId, () -> {
                 throw new IllegalStateException("Simulated fault");
             });
-            loop.registerTickable(healthyId, healthyTicks::countDown);
+            ShardedEventLoop.TickHandle healthyHandle = loop.registerTickHandle(healthyId, healthyTicks::countDown);
 
             assertTrue(healthyTicks.await(2, TimeUnit.SECONDS));
             assertTrue(errors.get() >= 1);
@@ -83,7 +82,7 @@ class PetEventLoopTest {
             assertTrue(delayedLatch.await(2, TimeUnit.SECONDS));
 
             CountDownLatch cleanupLatch = new CountDownLatch(1);
-            loop.unregisterTickable(healthyId, cleanupLatch::countDown);
+            healthyHandle.cancel(cleanupLatch::countDown);
             assertTrue(cleanupLatch.await(2, TimeUnit.SECONDS));
 
             AtomicBoolean drainedOnShutdown = new AtomicBoolean(false);
@@ -163,74 +162,43 @@ class PetEventLoopTest {
     }
 
     @Test
-    void ownerStateTripleBufferExchangesLatestStateWithoutTearing() {
-        OwnerStateBuffer buffer = new OwnerStateBuffer();
-        assertNull(buffer.acquireLatest());
-
-        OwnerStateBuffer.OwnerState w1 = buffer.beginWrite();
-        w1.eyeX = 1.0;
-        w1.alive = true;
-        w1.maskBaseX = 1;
-        w1.maskBaseY = 64;
-        w1.maskBaseZ = 1;
-        w1.mask27 = VoxelPassabilityMask.ALL_PASSABLE_MASK & ~(1 << 22);
-        buffer.commitWrite();
-
-        OwnerStateBuffer.OwnerState r1 = buffer.acquireLatest();
-        assertNotNull(r1);
-        assertEquals(1.0, r1.eyeX);
-        assertFalse(r1.isPassable(2, 64, 1));
-
-        // Two rapid writes while reader keeps holding r1 must preserve r1 intact until next acquire
-        OwnerStateBuffer.OwnerState w2 = buffer.beginWrite();
-        w2.eyeX = 2.0;
-        buffer.commitWrite();
-
-        OwnerStateBuffer.OwnerState w3 = buffer.beginWrite();
-        w3.eyeX = 3.0;
-        buffer.commitWrite();
-
-        assertEquals(1.0, r1.eyeX);
-        OwnerStateBuffer.OwnerState r2 = buffer.acquireLatest();
-        assertNotNull(r2);
-        assertEquals(3.0, r2.eyeX);
+    void ownerStateExchangesIndependentVoxelAndPulseUpdates() {
+        var channel = new OwnerStateChannel();
+        var world = UUID.randomUUID();
+        assertNull(channel.acquireLatest());
+        channel.setVoxel(new OwnerStateChannel.VoxelSnapshot(world, 1, 64, 1, 0));
+        channel.emitPulse(OwnerStateChannel.PULSE_HURT);
+        channel.emitPulse(OwnerStateChannel.PULSE_SWING);
+        assertTrue(channel.voxel().matches(world, 1, 64, 1));
+        assertFalse(channel.voxel().matches(world, 2, 64, 1));
+        assertEquals(OwnerStateChannel.PULSE_HURT | OwnerStateChannel.PULSE_SWING, channel.drainPulses());
+        assertEquals(0, channel.drainPulses());
     }
 
     @Test
-    void atomicBundleAndVersionBucketedFlushCoalesceCorrectly() {
+    void atomicBundleAndScopedFlushCoalesceCorrectly() {
         List<PacketWrapper<?>> writtenPackets = new ArrayList<>();
         AtomicInteger flushCount = new AtomicInteger();
-
-        User v1214UserA = recordingUser(ClientVersion.V_1_21_4, writtenPackets, flushCount);
-        User v1214UserB = recordingUser(ClientVersion.V_1_21_4, new ArrayList<>(), new AtomicInteger());
-        User v1219UserC = recordingUser(ClientVersion.V_1_21_9, new ArrayList<>(), new AtomicInteger());
+        User first = recordingUser(ClientVersion.V_26_3, writtenPackets, flushCount);
+        User second = recordingUser(ClientVersion.V_26_3, new ArrayList<>(), new AtomicInteger());
+        User third = recordingUser(ClientVersion.V_26_3, new ArrayList<>(), new AtomicInteger());
 
         PacketDispatcher dispatcher = new PacketDispatcher();
-        PacketDispatcher.FrameBuffer frameBuffer = new PacketDispatcher.FrameBuffer();
-
-        WrapperPlayServerPlayerInfoUpdate info = new WrapperPlayServerPlayerInfoUpdate(
-            EnumSet.of(WrapperPlayServerPlayerInfoUpdate.Action.ADD_PLAYER),
-            List.of()
-        );
-        WrapperPlayServerSpawnEntity spawn = new WrapperPlayServerSpawnEntity(
+        var spawn = new WrapperPlayServerSpawnEntity(
             77, java.util.Optional.of(UUID.randomUUID()), com.github.retrooper.packetevents.protocol.entity.type.EntityTypes.ALLAY,
-            new com.github.retrooper.packetevents.util.Vector3d(0, 64, 0), 0f, 0f, 0f, 0, java.util.Optional.empty()
-        );
-        WrapperPlayServerEntityHeadLook headLook = new WrapperPlayServerEntityHeadLook(77, 45f);
+            new com.github.retrooper.packetevents.util.Vector3d(0, 64, 0), 0f, 0f, 0f, 0, java.util.Optional.empty());
+        var headLook = new WrapperPlayServerEntityHeadLook(77, 45f);
 
-        dispatcher.beginFrame(frameBuffer);
-        // PlayerInfoUpdate must precede BUNDLE_DELIMITER, followed by atomic Spawn + HeadLook + BUNDLE_DELIMITER
-        dispatcher.writeAtomicBundle(v1214UserA, List.of(info, spawn, headLook));
-        assertEquals(5, writtenPackets.size());
-        assertInstanceOf(WrapperPlayServerPlayerInfoUpdate.class, writtenPackets.get(0));
-        assertInstanceOf(WrapperPlayServerBundle.class, writtenPackets.get(1));
-        assertInstanceOf(WrapperPlayServerSpawnEntity.class, writtenPackets.get(2));
-        assertInstanceOf(WrapperPlayServerEntityHeadLook.class, writtenPackets.get(3));
-        assertInstanceOf(WrapperPlayServerBundle.class, writtenPackets.get(4));
-
-        // Broadcasting across 3 users spanning 2 ClientVersions coalesces into 1 flush per user
-        dispatcher.broadcastSharedPacket(List.of(v1214UserA, v1214UserB, v1219UserC), headLook);
-        int flushed = dispatcher.endFrame();
+        int flushed = dispatcher.runInFrame(dispatcher.createFrameBuffer(), () -> {
+            dispatcher.writeAtomicBundle(first, List.of(spawn, headLook));
+            assertEquals(4, writtenPackets.size());
+            assertInstanceOf(WrapperPlayServerBundle.class, writtenPackets.get(0));
+            assertSame(spawn, writtenPackets.get(1));
+            assertSame(headLook, writtenPackets.get(2));
+            assertInstanceOf(WrapperPlayServerBundle.class, writtenPackets.get(3));
+            dispatcher.broadcastSharedPacket(List.of(first, second, third), headLook);
+            assertEquals(0, flushCount.get());
+        });
         assertEquals(3, flushed);
         assertEquals(1, flushCount.get());
 
@@ -261,6 +229,42 @@ class PetEventLoopTest {
             16.0
         );
         assertTrue(avoidance.x() < -10.0, "Expected negative X repulsion from solid +X wall, got " + avoidance);
+    }
+
+    @Test
+    void viewerShardFlushKeepsAReusedActorPacketBatch() throws InterruptedException {
+        var owner = org.mockito.Mockito.mock(org.bukkit.plugin.Plugin.class);
+        org.mockito.Mockito.when(owner.getName()).thenReturn("AetherPets");
+        var dispatcher = PacketDispatcher.sharedOrLocal(owner);
+        var loops = PacketDispatcher.eventLoops(owner, 1);
+        var writes = new ArrayList<PacketWrapper<?>>();
+        var user = recordingUser(ClientVersion.V_26_3, writes, new AtomicInteger());
+        var shard = loops.spatialShard(user.getUUID());
+        var entered = new CountDownLatch(1);
+        var release = new CountDownLatch(1);
+        var delivered = new CountDownLatch(1);
+        try {
+            shard.execute(() -> {
+                entered.countDown();
+                try {
+                    release.await(5, TimeUnit.SECONDS);
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                }
+            });
+            assertTrue(entered.await(5, TimeUnit.SECONDS));
+            var packet = new WrapperPlayServerEntityHeadLook(42, 90);
+            var scratch = new ArrayList<PacketWrapper<?>>(List.of(packet));
+            dispatcher.broadcastSharedBatch(List.of(user), scratch);
+            scratch.clear();
+            shard.execute(delivered::countDown);
+            release.countDown();
+            assertTrue(delivered.await(5, TimeUnit.SECONDS));
+            assertEquals(List.of(packet), writes);
+        } finally {
+            release.countDown();
+            com.aether.runtime.hub.AetherServiceHub.closePluginScope(owner);
+        }
     }
 
     private static User recordingUser(ClientVersion version, List<PacketWrapper<?>> sink, AtomicInteger flushes) {

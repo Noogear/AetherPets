@@ -5,14 +5,19 @@ import com.github.retrooper.packetevents.protocol.entity.type.EntityType;
 import com.github.retrooper.packetevents.protocol.entity.type.EntityTypes;
 import com.github.retrooper.packetevents.protocol.player.EquipmentSlot;
 import org.bukkit.Material;
+import org.bukkit.inventory.ItemStack;
+import io.papermc.paper.datacomponent.DataComponentTypes;
+import io.papermc.paper.registry.RegistryKey;
+import io.papermc.paper.registry.TypedKey;
+import net.kyori.adventure.key.Key;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.IdentityHashMap;
 import java.util.Optional;
 
 /**
- * O(1) bitmask-backed entity capability and archetype registry spanning Minecraft 1.21.4 through
- * latest (1.21.11 / 26.x). Consolidates equipment slots, skeletal animation support, pose validity,
+ * O(1) bitmask-backed entity capability and archetype registry for Minecraft 26.3+.
+ * Consolidates equipment slots, skeletal animation support, pose validity,
  * and body archetype classification with zero per-call {@code Set.contains} chains on hot paths.
  */
 public final class EntityCapabilities {
@@ -240,7 +245,7 @@ public final class EntityCapabilities {
 
     /**
      * Returns whether sending an explicit {@link EntityPose} packet is semantically meaningful
-     * for the target entity's client model across MC 1.21.4+.
+     * for the target entity's client model on Minecraft 26.3+.
      */
     public static boolean isPoseSupported(@Nullable EntityType type, @Nullable EntityPose pose) {
         if (type == null || pose == null || type.equals(EntityTypes.ARMOR_STAND)) {
@@ -265,114 +270,49 @@ public final class EntityCapabilities {
         };
     }
 
-    public static Optional<EquipmentSlot> resolveTargetSlot(@Nullable EntityType entityType, @Nullable Material material) {
-        if (entityType == null || isAir(material)) {
-            return Optional.empty();
-        }
-        int f = flags(entityType);
-        if ((f & FLAG_ITEM_DISPLAY_SWAP) != 0) {
-            return Optional.of(EquipmentSlot.MAIN_HAND);
-        }
-
-        String matName = material.name();
-        if ((f & FLAG_FULL_HUMANOID) != 0) {
-            if (isHelmetLike(matName)) return Optional.of(EquipmentSlot.HELMET);
-            if (isChestplateLike(matName)) return Optional.of(EquipmentSlot.CHEST_PLATE);
-            if (isLeggingsLike(matName)) return Optional.of(EquipmentSlot.LEGGINGS);
-            if (isBootsLike(matName)) return Optional.of(EquipmentSlot.BOOTS);
-            return Optional.of(EquipmentSlot.MAIN_HAND);
-        }
-
-        if ((f & FLAG_BODY_WEARER) != 0 && isBodyArmorLike(entityType, matName)) {
-            return Optional.of(EquipmentSlot.BODY);
-        }
-
-        if ((f & FLAG_HAND_ITEM) != 0) {
-            return Optional.of(EquipmentSlot.MAIN_HAND);
-        }
-
-        return Optional.empty();
-    }
-
-    /**
-     * Resolves target equipment slot taking custom item metadata (custom model data, item model,
-     * equippable component) into account so custom hats can equip on humanoid head slots.
-     */
     public static Optional<EquipmentSlot> resolveTargetSlot(
-        @Nullable EntityType entityType,
-        @Nullable org.bukkit.inventory.ItemStack item,
-        boolean allowCustomHats
+        @Nullable EntityType entityType, @Nullable ItemStack item, boolean allowCustomHats
     ) {
-        if (entityType == null || item == null || isAir(item.getType())) {
+        if (entityType == null || item == null || isAir(item.getType())) return Optional.empty();
+        int flags = flags(entityType);
+        if ((flags & FLAG_ITEM_DISPLAY_SWAP) != 0) return Optional.of(EquipmentSlot.MAIN_HAND);
+        var equippable = item.getData(DataComponentTypes.EQUIPPABLE);
+        if (equippable != null && (flags & FLAG_BODY_WEARER) != 0 && equippable.allowedEntities() != null
+                && !equippable.allowedEntities().contains(TypedKey.create(RegistryKey.ENTITY_TYPE,
+                    Key.key(entityType.getName().toString())))) {
             return Optional.empty();
         }
-        int f = flags(entityType);
-        if ((f & FLAG_ITEM_DISPLAY_SWAP) != 0) {
-            return Optional.of(EquipmentSlot.MAIN_HAND);
+        boolean customHat = allowCustomHats && equippable == null && (flags & FLAG_FULL_HUMANOID) != 0
+                && (item.hasData(DataComponentTypes.CUSTOM_MODEL_DATA)
+                    || item.isDataOverridden(DataComponentTypes.ITEM_MODEL));
+        return resolveEquipmentSlot(entityType, equippable != null ? equippable.slot() : null, customHat);
+    }
+
+    public static Optional<EquipmentSlot> resolveEquipmentSlot(
+        EntityType entityType, @Nullable org.bukkit.inventory.EquipmentSlot declared, boolean customHat
+    ) {
+        int flags = flags(entityType);
+        if ((flags & FLAG_ITEM_DISPLAY_SWAP) != 0) return Optional.of(EquipmentSlot.MAIN_HAND);
+        if ((flags & FLAG_FULL_HUMANOID) != 0) {
+            if (declared == null) return Optional.of(customHat ? EquipmentSlot.HELMET : EquipmentSlot.MAIN_HAND);
+            return Optional.of(switch (declared) {
+                case HEAD -> EquipmentSlot.HELMET;
+                case CHEST -> EquipmentSlot.CHEST_PLATE;
+                case LEGS -> EquipmentSlot.LEGGINGS;
+                case FEET -> EquipmentSlot.BOOTS;
+                case OFF_HAND -> EquipmentSlot.OFF_HAND;
+                default -> EquipmentSlot.MAIN_HAND;
+            });
         }
-        String matName = item.getType().name();
-        if ((f & FLAG_FULL_HUMANOID) != 0) {
-            if (isHelmetLike(matName)) return Optional.of(EquipmentSlot.HELMET);
-            if (isChestplateLike(matName)) return Optional.of(EquipmentSlot.CHEST_PLATE);
-            if (isLeggingsLike(matName)) return Optional.of(EquipmentSlot.LEGGINGS);
-            if (isBootsLike(matName)) return Optional.of(EquipmentSlot.BOOTS);
-            if (allowCustomHats && isCustomHatCandidate(item)) {
-                return Optional.of(EquipmentSlot.HELMET);
+        if ((flags & FLAG_BODY_WEARER) != 0) {
+            if (declared == org.bukkit.inventory.EquipmentSlot.BODY) {
+                return Optional.of(EquipmentSlot.BODY);
             }
-            return Optional.of(EquipmentSlot.MAIN_HAND);
-        }
-        return resolveTargetSlot(entityType, item.getType());
-    }
-
-    private static boolean isCustomHatCandidate(org.bukkit.inventory.ItemStack item) {
-        if (!item.hasItemMeta()) {
-            return false;
-        }
-        org.bukkit.inventory.meta.ItemMeta meta = item.getItemMeta();
-        if (meta == null) {
-            return false;
-        }
-        try {
-            if (meta.hasCustomModelData() || meta.hasItemModel()) {
-                return true;
+            if (declared == org.bukkit.inventory.EquipmentSlot.SADDLE) {
+                return Optional.of(EquipmentSlot.SADDLE);
             }
-            if (meta.hasEquippable()) {
-                var eq = meta.getEquippable();
-                return eq != null && eq.getSlot() == org.bukkit.inventory.EquipmentSlot.HEAD;
-            }
-        } catch (Throwable ignored) {
-            return meta.hasCustomModelData();
         }
-        return false;
-    }
-
-    private static boolean isHelmetLike(String name) {
-        return name.endsWith("_HELMET")
-            || name.equals("TURTLE_HELMET")
-            || name.endsWith("_HEAD")
-            || name.endsWith("_SKULL")
-            || name.equals("CARVED_PUMPKIN");
-    }
-
-    private static boolean isChestplateLike(String name) {
-        return name.endsWith("_CHESTPLATE") || name.equals("ELYTRA");
-    }
-
-    private static boolean isLeggingsLike(String name) {
-        return name.endsWith("_LEGGINGS");
-    }
-
-    private static boolean isBootsLike(String name) {
-        return name.endsWith("_BOOTS");
-    }
-
-    private static boolean isBodyArmorLike(EntityType entityType, String name) {
-        if (entityType.equals(EntityTypes.WOLF)) return name.equals("WOLF_ARMOR");
-        if (entityType.equals(EntityTypes.HORSE)) return name.endsWith("_HORSE_ARMOR");
-        if (entityType.equals(EntityTypes.LLAMA) || entityType.equals(EntityTypes.TRADER_LLAMA)) return name.endsWith("_CARPET");
-        if (entityType.equals(EntityTypes.HAPPY_GHAST)) return name.endsWith("_HARNESS");
-        if (entityType.equals(EntityTypes.NAUTILUS) || entityType.equals(EntityTypes.ZOMBIE_NAUTILUS)) return name.endsWith("_NAUTILUS_ARMOR");
-        return false;
+        return (flags & FLAG_HAND_ITEM) != 0 ? Optional.of(EquipmentSlot.MAIN_HAND) : Optional.empty();
     }
 
     public record Profile(Archetype archetype, int flags) {

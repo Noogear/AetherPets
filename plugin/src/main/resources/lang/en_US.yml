@@ -1,22 +1,30 @@
-# AetherPets English localization (two-level sectioned MiniMessage)
+# ==============================================================================
+# AetherPets English Localization
+# Supports MiniMessage colors and gradients. Run /apets reload to apply changes.
+# Placeholder styles:
+#   - <key> is used in chat messages, command feedback, and preview labels (e.g. <pet>, <world>)
+#   - {key} is used in menu UI text, tooltips, and config diagnostics (e.g. {pet.name}, {action})
+# ==============================================================================
 prefix: '<gradient:#38bdf8:#c084fc>AetherPets</gradient> <dark_gray>»</dark_gray> '
 
+# ---- General Messages ----
 common:
   no-permission: '<red>You do not have permission to perform this action.'
   player-only: '<red>This command can only be executed by a player.'
   invalid-player: '<red>Online player not found: <white><player></white>.'
   reload-success: '<green>Configuration, language, and pet templates <aqua>reloaded</aqua> (<yellow><count></yellow> pets).'
   reload-partial-failure: '<yellow>Some configuration files had errors; previous valid snapshot retained.'
-  save-started: '<gray>Flushing dirty pet data <aqua>asynchronously</aqua>...'
+  save-started: '<gray>Saving pending pet data in the <aqua>background</aqua>...'
   save-finished: '<green>Save completed, committed <yellow><count></yellow> records.'
 
+# ---- Pet Management & Interaction ----
 pet:
   not-found: '<red>Pet template not found: <white><pet></white>.'
   no-permission: '<red>You have not unlocked pet <white><pet></white>.'
   switched: '<green>Summoned pet <aqua><pet_name></aqua> <dark_gray>(<gray><pet></gray>)</dark_gray>.'
   enabled: '<green>Your floating pet is now <aqua>enabled</aqua>.'
   disabled: '<yellow>Your floating pet is now <gold>hidden</gold>.'
-  world-blacklisted: '<red>World <white><world></white> is blacklisted for pets.'
+  world-blacklisted: '<red>Pets are not allowed in world <white><world></white>.'
   renamed: '<green>Pet nickname set to <white><nickname></white>.'
   rename-too-short: '<red>Nickname is too short; minimum length is <yellow><min></yellow> characters.'
   rename-too-long: '<red>Nickname exceeds max length of <yellow><max></yellow> characters.'
@@ -28,13 +36,14 @@ pet:
   random-enabled: '<aqua>Random pet on respawn <green>enabled</green>.'
   random-disabled: '<gray>Random pet on respawn <yellow>disabled</yellow>.'
   no-active: '<red>You do not have an active pet.'
-  prompt-rename: '<aqua>Type a new pet nickname in chat (or <white>cancel</white> to abort):'
+  prompt-rename: '<aqua>Enter a new pet nickname (leave empty or cancel to abort):'
   rename-cancelled: '<gray>Pet rename cancelled.'
   equipped: '<green>Equipped <aqua><item></aqua> (slot <white><slot></white>).'
   equip-cleared: '<yellow>Cleared all custom pet equipment.'
   equip-unsupported: '<red>This pet model does not support equipping that item.'
   equip-blocked: '<red>This item is not allowed to be equipped on pets.'
 
+# ---- Equipment Slot Labels ----
 equipment:
   slot:
     main-hand: 'Main Hand'
@@ -44,12 +53,15 @@ equipment:
     leggings: 'Leggings'
     boots: 'Boots'
     body: 'Body/Armor'
+    saddle: 'Saddle'
 
+# ---- Action Preview ----
 preview:
   nametag: '<aqua>[Preview] <entity></aqua>'
   nametag-baby: '<aqua>[Preview] baby <entity></aqua>'
   showcase-actionbar: '<aqua>[Preview <current>/<total>] <action></aqua>'
 
+# ---- Action Commands & Listings ----
 action:
   started: '<green>Triggered pet action <aqua><action></aqua>.'
   blocked: '<yellow>Action <aqua><action></aqua> was blocked by a higher-priority action.'
@@ -70,18 +82,20 @@ action:
   list-tooltip-special: 'Signature exclusive action (special)'
   list-tooltip-click-play: 'Click to preview action {action}'
   list-tooltip-reaction: 'Click to preview reaction {action}'
-  list-tooltip-route: 'Polymorphic route -> {target}'
+  list-tooltip-route: 'Species action -> {target}'
 
+# ---- Pet Template List ----
 list:
   header: '<dark_gray>────── <gradient:#38bdf8:#c084fc>Loaded Pet Templates (<count>)</gradient> <dark_gray>──────'
   entry: '<gray>- <aqua><id></aqua> <dark_gray>(<white><entity></white>) <gray>→ <display>'
 
+# ---- Pet Template Details ----
 info:
   header: '<dark_gray>────── <gradient:#38bdf8:#c084fc>Pet Template: <id></gradient> <dark_gray>──────'
   line: '<gray><key>: <white><value>'
   footer: '<dark_gray>──────────────────────────────────'
   label-entity: 'Entity Type'
-  label-type: 'Appearance Engine'
+  label-type: 'Appearance Type'
   label-archetype: 'Archetype'
   label-special: 'Signature Action'
   label-exclusive: 'Species Exclusive'
@@ -90,6 +104,7 @@ info:
   label-interact: 'Interactable'
   label-idle: 'Idle Actions'
 
+# ---- Admin Runtime Diagnostics ----
 debug:
   header: '<dark_gray>────── <gradient:#38bdf8:#c084fc>AetherPets Runtime Status</gradient> <dark_gray>──────'
   summary: '<gray>Active pets: <aqua><active_pets></aqua> <dark_gray>| <gray>Tracked players: <aqua><tracked_players></aqua> <dark_gray>| <gray>Routed entities: <aqua><routed_entities></aqua> <dark_gray>| <gray>Topology: <white><topology_version>'
@@ -101,6 +116,7 @@ debug:
   backend-bukkit-cached: 'Bukkit (TTL={ttl}ms Cache)'
   backend-bukkit-direct: 'Bukkit (Direct)'
 
+# ---- Status Badges ----
 status:
   enabled: '<green>Enabled'
   disabled: '<red>Disabled'
@@ -108,6 +124,7 @@ status:
   hidden: '<gray>Hidden'
   none: '<gray>None'
 
+# ---- Menu & Prompt Labels (uses {key} placeholders) ----
 ui:
   pets:
     title: '<gradient:#38bdf8:#c084fc>AetherPets</gradient> <dark_gray>» <white>Pet Wardrobe'
@@ -140,6 +157,7 @@ ui:
     submit: '<green>Confirm'
     cancel: '<red>Cancel'
 
+# ---- Entity Archetype Labels ----
 archetype:
   humanoid: 'Humanoid'
   armor-stand: 'Armor Stand'
@@ -150,8 +168,9 @@ archetype:
   slime-like: 'Slime-like'
   static-shell: 'Static Shell'
   boss: 'Boss'
-  display: 'Display Entity'
+  display: 'Floating Display'
 
+# ---- Config Loading Diagnostics (uses {key} placeholders) ----
 diagnostics:
   hint: 'Hint: '
   pet-missing-entity: 'Missing required appearance.entity type.'
@@ -171,7 +190,7 @@ diagnostics:
   action-invalid-limb: 'Invalid armor stand limb ''{limb}'' in action ''{id}''.'
   action-keyframe-format: 'Action ''{id}'' keyframe ''{line}'' expected format ''tick x y z''.'
   action-keyframe-number: 'Action ''{id}'' keyframe number parse failed: {line}'
-  action-math-expr: 'Action ''{id}'' math expression compilation failed: {error}'
+  action-math-expr: 'Action ''{id}'' math formula error: {error}'
   action-sound-missing-name: 'sound directive missing sound name: {line}'
   action-particle-missing-name: 'particle directive missing particle name: {line}'
   action-unknown-pose: 'Action ''{id}'' unknown pose: {value}'
@@ -184,6 +203,7 @@ diagnostics:
   action-unknown-sound: 'Action ''{id}'' unknown sound ''{sound}''.'
   action-unknown-particle: 'Action ''{id}'' unknown particle type ''{particle}''.'
 
+# ---- Command Help & Descriptions ----
 command:
   desc:
     root: "Open the pet menu"
@@ -202,14 +222,14 @@ command:
     action-stop: "Stop current pet action"
     action-restore: "Restore persisted pet after preview"
     action-list: "List available actions for a pet or entity"
-    action-test: "Spawn ephemeral preview pet for testing actions"
+    action-test: "Spawn a temporary preview pet to test actions"
     action-play: "Play a pet action by ID"
     equip-clear: "Clear equipped items on your pet"
     list: "List all loaded pet definitions"
     info: "Inspect a pet definition"
-    save: "Flush dirty pet data asynchronously"
+    save: "Save pending pet data in the background"
     reload: "Reload configs and pet templates"
-    debug: "Show runtime performance & shard diagnostics"
+    debug: "Show runtime status and performance diagnostics"
   help-header: "<gradient:#38bdf8:#c084fc><bold>═══ /<root> Help</bold></gradient> <gray>(<page>/<total_pages> · <total> commands)</gray>"
   help-entry: " <btn_suggest:'/<root> <literal> ':'<gray>Click to fill command</gray>'><aqua>/<root> <usage></aqua></btn_suggest> <dark_gray>[<category>]</dark_gray> <gray><desc></gray>"
   help-empty: "<gray>No available subcommands."

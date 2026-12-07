@@ -55,6 +55,7 @@ public final class AetherPetsCodecs {
 
     public static CodecRegistry registerDefaults(CodecRegistry registry) {
         PaperCodecs.registerDefaults(registry);
+        com.aether.item.ItemCodecs.registerDefaults(registry);
         return registry
             .register(Vec3.class, VEC3)
             .register(MainConfig.HitboxMode.class, HITBOX_MODE)

@@ -11,7 +11,7 @@ import com.aether.pets.api.action.ActionCategory;
 import com.aether.pets.api.action.ActionRegistry;
 import com.aether.pets.api.action.ActionStateMachine;
 import com.aether.pets.api.action.PetAction;
-import com.aether.pets.runtime.OwnerStateBuffer;
+import com.aether.pets.runtime.OwnerStateChannel;
 import com.github.retrooper.packetevents.protocol.entity.type.EntityType;
 import org.jetbrains.annotations.Nullable;
 
@@ -75,7 +75,7 @@ public final class OwnerReactionController {
         this.entityType = entityType;
     }
 
-    public void tick(OwnerStateBuffer.OwnerState state, int pendingPulses, ActionTriggerConfig cfg) {
+    public void tick(OwnerStateChannel.OwnerState state, int pendingPulses, ActionTriggerConfig cfg) {
         if (state == null || !state.alive || state.hidden) {
             stopSustainedIfActive();
             return;
@@ -102,10 +102,10 @@ public final class OwnerReactionController {
         }
 
         int flags = state.stateFlags;
-        boolean airborne = (flags & OwnerStateBuffer.FLAG_AIRBORNE) != 0;
+        boolean airborne = (flags & OwnerStateChannel.FLAG_AIRBORNE) != 0;
         int effectivePulses = pendingPulses;
         if (airborne && !wasAirborne) {
-            effectivePulses |= OwnerStateBuffer.PULSE_JUMP;
+            effectivePulses |= OwnerStateChannel.PULSE_JUMP;
         }
         wasAirborne = airborne;
 
@@ -224,13 +224,13 @@ public final class OwnerReactionController {
         int impMask,
         ReactionTriggerSettings r
     ) {
-        if ((pulses & OwnerStateBuffer.PULSE_HURT) != 0 && (impMask & ReactionTriggerSettings.IMP_HURT) != 0) {
+        if ((pulses & OwnerStateChannel.PULSE_HURT) != 0 && (impMask & ReactionTriggerSettings.IMP_HURT) != 0) {
             return playImpulseRule(r.hurt(), boundHurt);
         }
-        if ((pulses & OwnerStateBuffer.PULSE_CONSUME) != 0 && (impMask & ReactionTriggerSettings.IMP_CONSUME) != 0) {
+        if ((pulses & OwnerStateChannel.PULSE_CONSUME) != 0 && (impMask & ReactionTriggerSettings.IMP_CONSUME) != 0) {
             return playImpulseRule(r.consume(), boundConsume);
         }
-        if ((pulses & OwnerStateBuffer.PULSE_ATTACK) != 0 && (impMask & ReactionTriggerSettings.IMP_ATTACK) != 0) {
+        if ((pulses & OwnerStateChannel.PULSE_ATTACK) != 0 && (impMask & ReactionTriggerSettings.IMP_ATTACK) != 0) {
             return playImpulseRule(r.attack(), boundAttack);
         }
         if (gesture == OwnerGestureDetector.Gesture.NOD && (impMask & ReactionTriggerSettings.IMP_NOD) != 0) {
@@ -239,9 +239,9 @@ public final class OwnerReactionController {
         if (gesture == OwnerGestureDetector.Gesture.SHAKE && (impMask & ReactionTriggerSettings.IMP_SHAKE) != 0) {
             return playImpulseRule(r.shake(), boundShake);
         }
-        if ((pulses & OwnerStateBuffer.PULSE_JUMP) != 0
+        if ((pulses & OwnerStateChannel.PULSE_JUMP) != 0
             && (impMask & ReactionTriggerSettings.IMP_JUMP) != 0
-            && (!r.jumpIgnoreWhileSneaking() || (flags & OwnerStateBuffer.FLAG_SNEAKING) == 0)) {
+            && (!r.jumpIgnoreWhileSneaking() || (flags & OwnerStateChannel.FLAG_SNEAKING) == 0)) {
             return playImpulseRule(r.jump(), boundJump);
         }
         return false;
@@ -269,22 +269,22 @@ public final class OwnerReactionController {
     }
 
     private int resolveSustainedSlot(int maskedFlags) {
-        if ((maskedFlags & OwnerStateBuffer.FLAG_SLEEPING) != 0) {
+        if ((maskedFlags & OwnerStateChannel.FLAG_SLEEPING) != 0) {
             return SLOT_SLEEP;
         }
-        if ((maskedFlags & OwnerStateBuffer.FLAG_GLIDING) != 0) {
+        if ((maskedFlags & OwnerStateChannel.FLAG_GLIDING) != 0) {
             return SLOT_GLIDE;
         }
-        if ((maskedFlags & OwnerStateBuffer.FLAG_SWIMMING) != 0) {
+        if ((maskedFlags & OwnerStateChannel.FLAG_SWIMMING) != 0) {
             return SLOT_SWIM;
         }
-        if ((maskedFlags & OwnerStateBuffer.FLAG_SPRINTING) != 0) {
+        if ((maskedFlags & OwnerStateChannel.FLAG_SPRINTING) != 0) {
             return SLOT_SPRINT;
         }
-        if ((maskedFlags & OwnerStateBuffer.FLAG_SNEAKING) != 0) {
+        if ((maskedFlags & OwnerStateChannel.FLAG_SNEAKING) != 0) {
             return SLOT_SNEAK;
         }
-        if ((maskedFlags & OwnerStateBuffer.FLAG_RIDING) != 0) {
+        if ((maskedFlags & OwnerStateChannel.FLAG_RIDING) != 0) {
             return SLOT_RIDE;
         }
         return SLOT_NONE;

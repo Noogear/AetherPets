@@ -4,7 +4,7 @@ import com.aether.pets.api.math.Vec3;
 import com.aether.pets.api.navigation.TargetPoint;
 import com.aether.pets.api.navigation.TargetProvider;
 import com.aether.pets.api.pet.ActivePet;
-import com.aether.pets.runtime.OwnerStateBuffer;
+import com.aether.pets.runtime.OwnerStateChannel;
 import org.bukkit.Location;
 import org.bukkit.World;
 import org.bukkit.entity.Player;
@@ -54,7 +54,7 @@ public final class OwnerTargetProvider implements TargetProvider {
         ));
     }
 
-    public TargetPoint resolveFromState(OwnerStateBuffer.OwnerState state) {
+    public TargetPoint resolveFromState(OwnerStateChannel.OwnerState state) {
         return updateStationaryAndBuild(
             state.world, state.eyeX, state.eyeY, state.eyeZ, state.yaw, state.pitch
         );

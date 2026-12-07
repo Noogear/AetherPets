@@ -12,7 +12,7 @@ import com.aether.pets.api.navigation.TargetPoint;
 import com.aether.pets.api.navigation.TargetProvider;
 import com.aether.pets.navigation.SpringLocomotion;
 import com.aether.pets.pet.ActivePetImpl;
-import com.aether.pets.runtime.OwnerStateBuffer;
+import com.aether.pets.runtime.OwnerStateChannel;
 import com.aether.common.math.FastTrig;
 import com.github.retrooper.packetevents.protocol.particle.Particle;
 import com.github.retrooper.packetevents.protocol.particle.type.ParticleTypes;
@@ -148,7 +148,7 @@ public final class NativeActions {
         protected TargetProvider combatTargetProvider() {
             return pet -> {
                 if (pet instanceof ActivePetImpl impl) {
-                    OwnerStateBuffer.OwnerState state = impl.latestOwnerState();
+                    OwnerStateChannel.OwnerState state = impl.latestOwnerState();
                     if (state != null && state.alive && state.world != null) {
                         double yawRad = Math.toRadians(state.yaw);
                         double pitchRad = Math.toRadians(state.pitch);

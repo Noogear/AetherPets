@@ -2,10 +2,14 @@ package com.aether.pets.runtime;
 
 import com.aether.pets.navigation.PassabilityGrid;
 import org.bukkit.World;
+import org.bukkit.Bukkit;
+import org.bukkit.plugin.Plugin;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.IntConsumer;
 
 /**
  * Compact 3x3x3 voxel passability encoder packing solid/passable state into the lower 27 bits of an {@code int}.
- * Used both as zero-allocation primitive helpers for {@link OwnerStateBuffer.OwnerState} and as a lightweight
+ * Used both as zero-allocation primitive helpers for {@link OwnerStateChannel.OwnerState} and as a lightweight
  * immutable {@link PassabilityGrid} value object.
  */
 public final class VoxelPassabilityMask implements PassabilityGrid {
@@ -46,6 +50,47 @@ public final class VoxelPassabilityMask implements PassabilityGrid {
                         && !world.getType(bx, by, bz).isSolid();
                     if (passable) {
                         mask |= (1 << (xShift + yShift + (dz + 1)));
+                    }
+                }
+            }
+        }
+        return mask;
+    }
+
+    public static void sampleAsync(Plugin plugin, World world, int x, int y, int z, IntConsumer result) {
+        int minX = (x - 1) >> 4, maxX = (x + 1) >> 4;
+        int minZ = (z - 1) >> 4, maxZ = (z + 1) >> 4;
+        if (minX == maxX && minZ == maxZ) {
+            Bukkit.getRegionScheduler().execute(plugin, world, minX, minZ,
+                    () -> result.accept(sampleMask27(world, x, y, z)));
+            return;
+        }
+        var pending = new AtomicInteger((maxX - minX + 1) * (maxZ - minZ + 1));
+        var mask = new AtomicInteger();
+        for (int cx = minX; cx <= maxX; cx++) {
+            for (int cz = minZ; cz <= maxZ; cz++) {
+                int chunkX = cx, chunkZ = cz;
+                Bukkit.getRegionScheduler().execute(plugin, world, cx, cz, () -> {
+                    try {
+                        int part = sampleChunk(world, x, y, z, chunkX, chunkZ);
+                        mask.getAndAccumulate(part, (a, b) -> a | b);
+                    } finally {
+                        if (pending.decrementAndGet() == 0) result.accept(mask.get());
+                    }
+                });
+            }
+        }
+    }
+
+    private static int sampleChunk(World world, int x, int y, int z, int cx, int cz) {
+        if (!world.isChunkLoaded(cx, cz)) return 0;
+        int mask = 0;
+        for (int dx = -1; dx <= 1; dx++) {
+            for (int dz = -1; dz <= 1; dz++) {
+                if (((x + dx) >> 4) != cx || ((z + dz) >> 4) != cz) continue;
+                for (int dy = -1; dy <= 1; dy++) {
+                    if (!world.getType(x + dx, y + dy, z + dz).isSolid()) {
+                        mask |= 1 << ((dx + 1) * 9 + (dy + 1) * 3 + dz + 1);
                     }
                 }
             }

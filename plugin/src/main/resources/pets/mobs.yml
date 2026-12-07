@@ -1,7 +1,35 @@
-############################################################
-#                   原版生物浮空宠物定义                      #
-#      支持任意 Minecraft 实体类型、缩放与自定义装备          #
-############################################################
+################################################################
+#                      原版生物浮空宠物模板                      #
+#  支持任意 Minecraft 实体类型、缩放、变种属性与自定义装备        #
+#                                                              #
+#  新增自定义宠物指南：                                         #
+#  - 可直接在本文件追加，或在 pets/ 目录（含子目录）新建任意     #
+#    .yml 文件，全部宠物都写在 pets: 节点下，ID 需全局唯一        #
+#    （不区分大小写）；修改后执行 /apets reload 热重载            #
+#                                                              #
+#  常用可选覆写字段（未写则继承 config.yml 全局默认）：           #
+#  - appearance:                                               #
+#      glowing: true            # 是否开启发光描边               #
+#      baby: true               # 幼年体型（支持幼体的生物生效）  #
+#      equipment:               # 初始装备槽位（head/chest/legs/ #
+#        mainHand: ...          # feet/mainHand/offHand/body）   #
+#      properties:              # 变种与特性（如 variant、       #
+#        variant: ...           # collar-color、sheep-color、    #
+#                               # tamed、sitting、slime-size）   #
+#  - movement:                  # 单独覆盖跟随手感与漂浮参数      #
+#      follow-mode / height-offset / shoulder-offset /          #
+#      comfort-radius / stop-radius / personal-radius /         #
+#      bobbing-amplitude / bobbing-frequency                    #
+#  - nametag:                                                  #
+#      y-offset: 0.35           # 单独微调该宠物名牌垂直偏移      #
+#  - interaction:                                              #
+#      enabled: true            # 是否允许点击交互               #
+#      hitbox: { width: 0.8, height: 0.9 }                      #
+#  - actions:                                                  #
+#      default: 'aura_halo'     # 召唤后默认播放的动作            #
+#      idle:                    # 待机随机池，支持 '动作名:权重'  #
+#        - 'idle_look_around:3'                                #
+################################################################
 
 pets:
   allay:
@@ -245,3 +273,14 @@ pets:
         - idle_orbit
         - idle_figure_eight
         - idle_look_around
+
+  # 含冒号的宠物 ID 需使用单引号包裹
+  'zombie:baby':
+    display-name: '<green>小僵尸</green>'
+    permission: 'aetherpets.pet.zombie_baby'
+    appearance:
+      entity: zombie
+      baby: true
+      scale: 0.65
+    menu-item:
+      material: ROTTEN_FLESH

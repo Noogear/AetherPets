@@ -5,6 +5,7 @@ import com.aether.config.diagnostic.ConfigDiagnostics;
 import com.aether.config.paper.MessageBundle;
 import com.aether.config.view.ConfigSection;
 import com.aether.gui.menu.MenuParser;
+import com.aether.gui.menu.MenuReactionSpec;
 import com.aether.gui.menu.MenuRegistry;
 import com.aether.gui.menu.MenuSpec;
 import com.aether.pets.config.PluginConfig;
@@ -76,7 +77,19 @@ class DeclarativePetMenuTest {
             if (icon.display().name() != null) out.add(icon.display().name());
             out.addAll(icon.display().lore());
         }
-        icon.actions().values().forEach(out::addAll);
+        icon.actions().values().forEach(reactions -> collectActions(reactions, out));
         icon.subIcons().forEach(sub -> collectTexts(sub, out));
+    }
+
+    private static void collectActions(List<MenuReactionSpec> reactions, List<String> out) {
+        for (MenuReactionSpec reaction : reactions) {
+            switch (reaction) {
+                case MenuReactionSpec.ActionLine line -> out.add(line.raw());
+                case MenuReactionSpec.Conditional branch -> {
+                    collectActions(branch.actions(), out);
+                    collectActions(branch.deny(), out);
+                }
+            }
+        }
     }
 }

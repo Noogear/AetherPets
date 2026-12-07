@@ -31,7 +31,7 @@ import com.aether.packet.PacketDispatcher;
 import com.aether.packet.VirtualEntity;
 import com.aether.pets.packet.VirtualEntityGroup;
 import com.aether.pets.reaction.OwnerReactionController;
-import com.aether.pets.runtime.OwnerStateBuffer;
+import com.aether.pets.runtime.OwnerStateChannel;
 import com.github.retrooper.packetevents.manager.server.ServerVersion;
 import com.github.retrooper.packetevents.protocol.entity.data.EntityData;
 import com.github.retrooper.packetevents.protocol.entity.data.EntityDataTypes;
@@ -76,7 +76,7 @@ class BehaviorAndLogicFixTest {
     @Test
     void cameraSpinDoesNotMovePetInEitherModeAndTallMobsAlignToEyeHeight() {
         World mockWorld = createWorldProxy("world");
-        OwnerStateBuffer.OwnerState state = new OwnerStateBuffer.OwnerState();
+        OwnerStateChannel.OwnerState state = new OwnerStateChannel.OwnerState();
         state.world = mockWorld;
         state.worldId = mockWorld.getUID();
         state.eyeX = 10.0;
@@ -149,7 +149,7 @@ class BehaviorAndLogicFixTest {
             50,
             UUID.randomUUID(),
             EntityTypes.ALLAY,
-            new MetadataSchemaRegistry(ServerVersion.V_1_21_4)
+            new MetadataSchemaRegistry(ServerVersion.V_26_3)
         );
         entity.resetPositionTracking(10.0, 65.0, 10.0, 0.0f, 0.0f);
 
@@ -169,7 +169,7 @@ class BehaviorAndLogicFixTest {
 
     @Test
     void restingActionsSuppressBobbingAndAttenuateRenderAmplitude() {
-        ActionRegistryImpl registry = ActionRegistryImpl.loadClasspathDefaults(new MetadataSchemaRegistry(ServerVersion.V_1_21_4));
+        ActionRegistryImpl registry = ActionRegistryImpl.loadClasspathDefaults(new MetadataSchemaRegistry(ServerVersion.V_26_3));
 
         for (String id : List.of(
             "sit", "idle_nap", "react_rest", "react_sleep",
@@ -198,13 +198,13 @@ class BehaviorAndLogicFixTest {
         PetAppearance babyFox = appearances.resolve(spec("fox", true));
         assertEquals(adultFox.eyeHeight() * 0.5, babyFox.eyeHeight(), 1.0e-6);
 
-        MetadataContainer foxMeta = new MetadataContainer(new MetadataSchemaRegistry(ServerVersion.V_1_21_4));
+        MetadataContainer foxMeta = new MetadataContainer(new MetadataSchemaRegistry(ServerVersion.V_26_3));
         babyFox.applyInitialState(foxMeta, null);
         assertEquals(Boolean.TRUE, foxMeta.getRawValue(MetadataSchemaRegistry.AGEABLE_IS_BABY));
 
         // Piglin MUST use index 17 (PIGLIN_IS_BABY) and never overwrite index 16 (IMMUNE_TO_ZOMBIFICATION)
         PetAppearance babyPiglin = appearances.resolve(spec("piglin", true));
-        MetadataContainer piglinMeta = new MetadataContainer(new MetadataSchemaRegistry(ServerVersion.V_1_21_4));
+        MetadataContainer piglinMeta = new MetadataContainer(new MetadataSchemaRegistry(ServerVersion.V_26_3));
         babyPiglin.applyInitialState(piglinMeta, null);
         assertNull(piglinMeta.getRawValue(MetadataSchemaRegistry.AGEABLE_IS_BABY));
         assertEquals(Boolean.TRUE, piglinMeta.getRawValue(MetadataSchemaRegistry.PIGLIN_IS_BABY));
@@ -212,7 +212,7 @@ class BehaviorAndLogicFixTest {
         // Unsupported types must not receive boolean baby metadata at index 16 or 17
         for (String unsupported : List.of("slime", "creeper", "player", "armor_stand", "warden", "item_display")) {
             PetAppearance app = appearances.resolve(spec(unsupported, true));
-            MetadataContainer meta = new MetadataContainer(new MetadataSchemaRegistry(ServerVersion.V_1_21_4));
+            MetadataContainer meta = new MetadataContainer(new MetadataSchemaRegistry(ServerVersion.V_26_3));
             app.applyInitialState(meta, null);
             assertFalse(meta.getRawValue(16) instanceof Boolean, unsupported + " leaked boolean into index 16");
             assertFalse(meta.getRawValue(17) instanceof Boolean, unsupported + " leaked boolean into index 17");
@@ -221,7 +221,7 @@ class BehaviorAndLogicFixTest {
 
     @Test
     void localSpaceRotatesCorrectlyAndPreemptionDiscardsQueuedEffectsAndResetsOverlays() {
-        MetadataSchemaRegistry schema = new MetadataSchemaRegistry(ServerVersion.V_1_21_11);
+        MetadataSchemaRegistry schema = new MetadataSchemaRegistry(ServerVersion.V_26_3);
         VirtualEntityGroup group = new VirtualEntityGroup(
             new EntityIdAllocator(), schema, new PacketDispatcher(), EntityTypes.FOX
         );
@@ -294,7 +294,7 @@ class BehaviorAndLogicFixTest {
 
     @Test
     void persistentReactionsHoldWithoutRestartAndFilterNoisyImpulses() {
-        MetadataSchemaRegistry schema = new MetadataSchemaRegistry(ServerVersion.V_1_21_4);
+        MetadataSchemaRegistry schema = new MetadataSchemaRegistry(ServerVersion.V_26_3);
         ActionRegistryImpl registry = ActionRegistryImpl.loadClasspathDefaults(schema);
         VirtualEntityGroup playerGroup = new VirtualEntityGroup(
             new EntityIdAllocator(), schema, new PacketDispatcher(), EntityTypes.PLAYER
@@ -308,19 +308,19 @@ class BehaviorAndLogicFixTest {
 
         OwnerReactionController controller = new OwnerReactionController(registry, fsm, EntityTypes.PLAYER);
         ActionTriggerConfig cfg = ActionTriggerConfig.DEFAULT;
-        OwnerStateBuffer.OwnerState state = new OwnerStateBuffer.OwnerState();
+        OwnerStateChannel.OwnerState state = new OwnerStateChannel.OwnerState();
         state.alive = true;
 
         // PULSE_SWING alone must NOT trigger combat spam when attackIncludeSwing is disabled
         state.stateFlags = 0;
-        controller.tick(state, OwnerStateBuffer.PULSE_SWING, cfg);
+        controller.tick(state, OwnerStateChannel.PULSE_SWING, cfg);
         for (int i = 0; i < 20; i++) {
             controller.tick(state, 0, cfg);
         }
         assertTrue(fsm.getCurrentAction().isEmpty(), "Swinging without hit must not spam reactions");
 
         // Sustained FLAG_SPRINTING engages react_sprint after hold delay
-        state.stateFlags = OwnerStateBuffer.FLAG_SPRINTING;
+        state.stateFlags = OwnerStateChannel.FLAG_SPRINTING;
         for (int i = 0; i < 16; i++) {
             controller.tick(state, 0, cfg);
             fsm.tick();
@@ -330,7 +330,7 @@ class BehaviorAndLogicFixTest {
         // PULSE_ATTACK triggers strike
         state.stateFlags = 0;
         controller.tick(state, 0, cfg);
-        controller.tick(state, OwnerStateBuffer.PULSE_ATTACK, cfg);
+        controller.tick(state, OwnerStateChannel.PULSE_ATTACK, cfg);
         assertEquals("react_strike", fsm.getCurrentAction().map(PetAction::id).orElse(null));
         for (int i = 0; i < 35; i++) {
             controller.tick(state, 0, cfg);
@@ -338,7 +338,7 @@ class BehaviorAndLogicFixTest {
         }
 
         // Gliding preserves FLAG_INVISIBLE bit (0x20) when adding FLAG_ELYTRA (0x80) and stays active > 500 ticks
-        state.stateFlags = OwnerStateBuffer.FLAG_GLIDING;
+        state.stateFlags = OwnerStateChannel.FLAG_GLIDING;
         for (int i = 0; i < 15; i++) {
             controller.tick(state, 0, cfg);
             fsm.tick();
@@ -359,7 +359,7 @@ class BehaviorAndLogicFixTest {
 
     @Test
     void hitboxDoesNotMountOnHeadAndPerPetEquipmentIsIsolated() {
-        MetadataSchemaRegistry schema = new MetadataSchemaRegistry(ServerVersion.V_1_21_4);
+        MetadataSchemaRegistry schema = new MetadataSchemaRegistry(ServerVersion.V_26_3);
         VirtualEntityGroup group = new VirtualEntityGroup(
             new EntityIdAllocator(), schema, new PacketDispatcher(), EntityTypes.ALLAY
         );
@@ -415,31 +415,25 @@ class BehaviorAndLogicFixTest {
         assertInstanceOf(
             WrapperPlayServerSwingAnimation.class,
             VirtualEntityGroup.buildAnimationPacket(
-                61, WrapperPlayServerEntityAnimation.EntityAnimationType.SWING_MAIN_ARM, ServerVersion.V_26_3
+                61, WrapperPlayServerEntityAnimation.EntityAnimationType.SWING_MAIN_ARM
             )
         );
         assertInstanceOf(
             WrapperPlayServerSwingAnimation.class,
             VirtualEntityGroup.buildAnimationPacket(
-                61, WrapperPlayServerEntityAnimation.EntityAnimationType.SWING_OFF_HAND, ServerVersion.V_26_3
+                61, WrapperPlayServerEntityAnimation.EntityAnimationType.SWING_OFF_HAND
             )
         );
         assertInstanceOf(
             WrapperPlayServerHurtAnimation.class,
             VirtualEntityGroup.buildAnimationPacket(
-                61, WrapperPlayServerEntityAnimation.EntityAnimationType.HURT, ServerVersion.V_26_3
+                61, WrapperPlayServerEntityAnimation.EntityAnimationType.HURT
             )
         );
         assertInstanceOf(
             WrapperPlayServerEntityAnimation.class,
             VirtualEntityGroup.buildAnimationPacket(
-                61, WrapperPlayServerEntityAnimation.EntityAnimationType.CRITICAL_HIT, ServerVersion.V_26_3
-            )
-        );
-        assertInstanceOf(
-            WrapperPlayServerEntityAnimation.class,
-            VirtualEntityGroup.buildAnimationPacket(
-                61, WrapperPlayServerEntityAnimation.EntityAnimationType.SWING_MAIN_ARM, ServerVersion.V_1_21_4
+                61, WrapperPlayServerEntityAnimation.EntityAnimationType.CRITICAL_HIT
             )
         );
 

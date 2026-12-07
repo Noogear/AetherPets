@@ -7,8 +7,6 @@ import com.aether.packet.MetadataWriter;
 import com.aether.item.GuiItemSpec;
 import com.aether.hook.skin.SkinSource;
 import com.aether.pets.api.appearance.*;
-import com.aether.packet.MetadataSchemaRegistry;
-import com.github.retrooper.packetevents.protocol.entity.data.EntityDataTypes;
 import com.github.retrooper.packetevents.protocol.entity.pose.EntityPose;
 import com.github.retrooper.packetevents.protocol.entity.type.EntityType;
 import com.github.retrooper.packetevents.protocol.entity.type.EntityTypes;
@@ -101,20 +99,13 @@ public final class DisplayAppearance implements PetAppearance {
         writer.setNoGravity(true);
         float s = (float) scale;
         writer.setDisplayScale(s, s, s);
-        writer.setTextDisplayBillboard(billboardOrdinal);
-        writer.setCustomRaw(MetadataSchemaRegistry.DISPLAY_POS_ROT_INTERP_DURATION, EntityDataTypes.INT, interpolationDuration);
-        writer.setCustomRaw(MetadataSchemaRegistry.DISPLAY_TRANSFORM_INTERP_DURATION, EntityDataTypes.INT, interpolationDuration);
+        writer.setDisplayBillboard(billboardOrdinal);
+        writer.setDisplayInterpolation(0, interpolationDuration, interpolationDuration);
 
         if (entityType.equals(EntityTypes.ITEM_DISPLAY) && displayItem != null) {
-            writer.setCustomRaw(
-                MetadataSchemaRegistry.ITEM_DISPLAY_ITEM,
-                EntityDataTypes.ITEMSTACK,
-                AetherPetsRuntime.ITEM_FACTORY.toPacket(displayItem, owner)
-            );
-            writer.setCustomRaw(MetadataSchemaRegistry.ITEM_DISPLAY_TYPE, EntityDataTypes.BYTE, itemDisplayTransform);
+            writer.setDisplayItem(AetherPetsRuntime.ITEM_FACTORY.toPacket(displayItem, owner), itemDisplayTransform);
         } else if (entityType.equals(EntityTypes.BLOCK_DISPLAY)) {
-            int stateId = resolveBlockStateId();
-            writer.setCustomRaw(MetadataSchemaRegistry.BLOCK_DISPLAY_STATE, EntityDataTypes.BLOCK_STATE, stateId);
+            writer.setDisplayBlockState(resolveBlockStateId());
         }
 
         for (MetadataTrait trait : traits) {

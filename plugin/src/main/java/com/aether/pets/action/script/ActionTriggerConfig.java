@@ -1,6 +1,6 @@
 package com.aether.pets.action.script;
 
-import com.aether.pets.runtime.OwnerStateBuffer;
+import com.aether.pets.runtime.OwnerStateChannel;
 import com.github.retrooper.packetevents.protocol.entity.type.EntityType;
 import org.bukkit.Material;
 import org.jetbrains.annotations.Nullable;
@@ -222,12 +222,12 @@ public record ActionTriggerConfig(
             this.shakeCooldownTicks = Math.max(10, shakeCooldownTicks);
 
             int sMask = 0;
-            if (sleep.enabled()) sMask |= OwnerStateBuffer.FLAG_SLEEPING;
-            if (glide.enabled()) sMask |= OwnerStateBuffer.FLAG_GLIDING;
-            if (swim.enabled()) sMask |= OwnerStateBuffer.FLAG_SWIMMING;
-            if (sprint.enabled()) sMask |= OwnerStateBuffer.FLAG_SPRINTING;
-            if (sneak.enabled()) sMask |= OwnerStateBuffer.FLAG_SNEAKING;
-            if (ride.enabled()) sMask |= OwnerStateBuffer.FLAG_RIDING;
+            if (sleep.enabled()) sMask |= OwnerStateChannel.FLAG_SLEEPING;
+            if (glide.enabled()) sMask |= OwnerStateChannel.FLAG_GLIDING;
+            if (swim.enabled()) sMask |= OwnerStateChannel.FLAG_SWIMMING;
+            if (sprint.enabled()) sMask |= OwnerStateChannel.FLAG_SPRINTING;
+            if (sneak.enabled()) sMask |= OwnerStateChannel.FLAG_SNEAKING;
+            if (ride.enabled()) sMask |= OwnerStateChannel.FLAG_RIDING;
             this.enabledSustainedStateMask = sMask;
 
             int iMask = 0;

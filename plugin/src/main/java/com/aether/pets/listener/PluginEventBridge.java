@@ -2,12 +2,24 @@ package com.aether.pets.listener;
 
 import com.aether.config.paper.MessageBundle;
 import com.aether.pets.pet.PetManagerImpl;
+import com.aether.pets.pet.ActivePetImpl;
+import io.papermc.paper.event.player.PlayerStopUsingItemEvent;
+import org.bukkit.event.player.PlayerToggleSneakEvent;
+import org.bukkit.event.player.PlayerToggleSprintEvent;
+import org.bukkit.event.player.PlayerBedEnterEvent;
+import org.bukkit.event.player.PlayerBedLeaveEvent;
+import org.bukkit.event.player.PlayerItemHeldEvent;
+import org.bukkit.event.player.PlayerGameModeChangeEvent;
+import org.bukkit.event.entity.EntityPotionEffectEvent;
+import org.bukkit.event.entity.EntityToggleSwimEvent;
+import org.bukkit.event.entity.EntityToggleGlideEvent;
+import org.bukkit.event.entity.EntityMountEvent;
+import org.bukkit.event.entity.EntityDismountEvent;
 import com.aether.pets.runtime.AetherPetsRuntime;
-import com.aether.pets.runtime.OwnerStateBuffer;
+import com.aether.pets.runtime.OwnerStateChannel;
 import com.aether.runtime.scheduler.AetherScheduler;
 import io.papermc.paper.event.player.AsyncChatEvent;
 import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer;
-import org.bukkit.Location;
 import org.bukkit.entity.Player;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.EventPriority;
@@ -20,10 +32,8 @@ import org.bukkit.event.player.PlayerChangedWorldEvent;
 import org.bukkit.event.player.PlayerInteractEvent;
 import org.bukkit.event.player.PlayerItemConsumeEvent;
 import org.bukkit.event.player.PlayerJoinEvent;
-import org.bukkit.event.player.PlayerMoveEvent;
 import org.bukkit.event.player.PlayerQuitEvent;
 import org.bukkit.event.player.PlayerRespawnEvent;
-import org.bukkit.event.player.PlayerTeleportEvent;
 
 import java.util.Locale;
 import java.util.UUID;
@@ -48,7 +58,6 @@ public final class PluginEventBridge implements Listener {
     public void onJoin(PlayerJoinEvent event) {
         Player player = event.getPlayer();
         runtime.skinService().refreshIfChanged(player);
-        runtime.viewerTracker().refreshPlayerUser(player, player.getLocation());
 
         PetManagerImpl petManager = runtime.petManagerImpl();
         AetherScheduler scheduler = runtime.scheduler();
@@ -78,6 +87,8 @@ public final class PluginEventBridge implements Listener {
 
     @EventHandler(priority = EventPriority.MONITOR)
     public void onDeath(PlayerDeathEvent event) {
+        var pet = active(event.getEntity());
+        if (pet != null) pet.refreshOwnerContext(event.getEntity(), false);
         if (runtime.pluginConfig().settings().despawnOnDeath()) {
             runtime.petManagerImpl().despawnPet(event.getEntity().getUniqueId());
         }
@@ -86,6 +97,8 @@ public final class PluginEventBridge implements Listener {
     @EventHandler(priority = EventPriority.MONITOR)
     public void onRespawn(PlayerRespawnEvent event) {
         Player player = event.getPlayer();
+        var pet = active(player);
+        if (pet != null) pet.refreshOwnerContext(player, true);
         PetManagerImpl petManager = runtime.petManagerImpl();
         if (runtime.skinService().refreshIfChanged(player)) {
             petManager.refreshLiveSkin(player.getUniqueId());
@@ -112,7 +125,8 @@ public final class PluginEventBridge implements Listener {
     @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
     public void onWorldChange(PlayerChangedWorldEvent event) {
         Player player = event.getPlayer();
-        runtime.viewerTracker().refreshPlayerUser(player, player.getLocation());
+        var pet = active(player);
+        if (pet != null) pet.refreshOwnerContext(player, null);
 
         PetManagerImpl petManager = runtime.petManagerImpl();
         if (runtime.skinService().refreshIfChanged(player)) {
@@ -135,22 +149,81 @@ public final class PluginEventBridge implements Listener {
         });
     }
 
-    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
-    public void onTeleport(PlayerTeleportEvent event) {
-        Location to = event.getTo();
-        runtime.viewerTracker().trackPlayer(event.getPlayer(), to);
+    private ActivePetImpl active(Player player) {
+        return runtime.petManagerImpl().getActivePet(player.getUniqueId()).orElse(null) instanceof ActivePetImpl pet ? pet : null;
+    }
+
+    private void flag(org.bukkit.entity.Entity entity, int flag, boolean value) {
+        if (entity instanceof Player player) {
+            var pet = active(player);
+            if (pet != null) pet.setOwnerFlag(flag, value);
+        }
+    }
+
+    private void refreshContext(Player player) {
+        var pet = active(player);
+        if (pet != null) runtime.scheduler().runForEntityLater(player, () -> pet.refreshOwnerContext(player, null), null, 1L);
     }
 
     @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
-    public void onMove(PlayerMoveEvent event) {
-        Location from = event.getFrom();
-        Location to = event.getTo();
-        if (from.getBlockX() == to.getBlockX()
-            && from.getBlockY() == to.getBlockY()
-            && from.getBlockZ() == to.getBlockZ()) {
-            return;
-        }
-        runtime.viewerTracker().trackPlayer(event.getPlayer(), to);
+    public void onSneak(PlayerToggleSneakEvent event) {
+        flag(event.getPlayer(), OwnerStateChannel.FLAG_SNEAKING, event.isSneaking());
+    }
+
+    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
+    public void onSprint(PlayerToggleSprintEvent event) {
+        flag(event.getPlayer(), OwnerStateChannel.FLAG_SPRINTING, event.isSprinting());
+    }
+
+    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
+    public void onSwim(EntityToggleSwimEvent event) {
+        flag(event.getEntity(), OwnerStateChannel.FLAG_SWIMMING, event.isSwimming());
+    }
+
+    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
+    public void onGlide(EntityToggleGlideEvent event) {
+        flag(event.getEntity(), OwnerStateChannel.FLAG_GLIDING, event.isGliding());
+    }
+
+    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
+    public void onBedEnter(PlayerBedEnterEvent event) {
+        flag(event.getPlayer(), OwnerStateChannel.FLAG_SLEEPING, true);
+    }
+
+    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
+    public void onBedLeave(PlayerBedLeaveEvent event) {
+        flag(event.getPlayer(), OwnerStateChannel.FLAG_SLEEPING, false);
+    }
+
+    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
+    public void onMount(EntityMountEvent event) {
+        flag(event.getEntity(), OwnerStateChannel.FLAG_RIDING, true);
+    }
+
+    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
+    public void onDismount(EntityDismountEvent event) {
+        flag(event.getEntity(), OwnerStateChannel.FLAG_RIDING, false);
+    }
+
+    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
+    public void onGameMode(PlayerGameModeChangeEvent event) {
+        refreshContext(event.getPlayer());
+    }
+
+    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
+    public void onEffect(EntityPotionEffectEvent event) {
+        if (event.getModifiedType().equals(org.bukkit.potion.PotionEffectType.INVISIBILITY)
+                && event.getEntity() instanceof Player player) refreshContext(player);
+    }
+
+    @EventHandler(priority = EventPriority.MONITOR)
+    public void onStopUsing(PlayerStopUsingItemEvent event) {
+        flag(event.getPlayer(), OwnerStateChannel.FLAG_HAND_RAISED, false);
+    }
+
+    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
+    public void onHeldItem(PlayerItemHeldEvent event) {
+        flag(event.getPlayer(), OwnerStateChannel.FLAG_HAND_RAISED, false);
     }
 
     // -------------------------------------------------------------------------
@@ -164,7 +237,7 @@ public final class PluginEventBridge implements Listener {
             double minDamage = runtime.pluginConfig().triggers().reactions().hurtMinDamage();
             double dmg = event.getFinalDamage();
             if (minDamage <= 0.0 ? dmg > 0.0 : dmg >= minDamage) {
-                runtime.petManagerImpl().emitOwnerPulse(victim.getUniqueId(), OwnerStateBuffer.PULSE_HURT);
+                runtime.petManagerImpl().emitOwnerPulse(victim.getUniqueId(), OwnerStateChannel.PULSE_HURT);
             }
         }
     }
@@ -173,21 +246,28 @@ public final class PluginEventBridge implements Listener {
     public void onEntityAttack(EntityDamageByEntityEvent event) {
         if (event.getDamager() instanceof Player attacker) {
             runtime.petManagerImpl().markInCombat(attacker.getUniqueId());
-            runtime.petManagerImpl().emitOwnerPulse(attacker.getUniqueId(), OwnerStateBuffer.PULSE_ATTACK);
+            runtime.petManagerImpl().emitOwnerPulse(attacker.getUniqueId(), OwnerStateChannel.PULSE_ATTACK);
         }
     }
 
     @EventHandler(priority = EventPriority.MONITOR)
     public void onSwingInteract(PlayerInteractEvent event) {
         Action action = event.getAction();
+        if ((action == Action.RIGHT_CLICK_AIR || action == Action.RIGHT_CLICK_BLOCK)
+                && event.useItemInHand() != org.bukkit.event.Event.Result.DENY && active(event.getPlayer()) != null) {
+            Player player = event.getPlayer();
+            runtime.scheduler().runForEntityLater(player,
+                    () -> flag(player, OwnerStateChannel.FLAG_HAND_RAISED, player.isHandRaised()), null, 1L);
+        }
         if ((action == Action.LEFT_CLICK_AIR || action == Action.LEFT_CLICK_BLOCK)
             && runtime.pluginConfig().triggers().reactions().attackIncludeSwing()) {
-            runtime.petManagerImpl().emitOwnerPulse(event.getPlayer().getUniqueId(), OwnerStateBuffer.PULSE_ATTACK);
+            runtime.petManagerImpl().emitOwnerPulse(event.getPlayer().getUniqueId(), OwnerStateChannel.PULSE_ATTACK);
         }
     }
 
     @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
     public void onItemConsume(PlayerItemConsumeEvent event) {
-        runtime.petManagerImpl().emitOwnerPulse(event.getPlayer().getUniqueId(), OwnerStateBuffer.PULSE_CONSUME);
+        flag(event.getPlayer(), OwnerStateChannel.FLAG_HAND_RAISED, false);
+        runtime.petManagerImpl().emitOwnerPulse(event.getPlayer().getUniqueId(), OwnerStateChannel.PULSE_CONSUME);
     }
 }

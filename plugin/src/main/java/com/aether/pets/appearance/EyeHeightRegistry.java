@@ -19,7 +19,7 @@ import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 
 /**
- * Loads entity height &amp; eye-height metrics for all Minecraft 1.21.4+ entities via {@code aether-config}
+ * Loads entity height &amp; eye-height metrics for all Minecraft 26.3+ entities via {@code aether-config}
  * so floating follow targets and nametag offsets remain accurate regardless of entity type or scale.
  */
 public final class EyeHeightRegistry {

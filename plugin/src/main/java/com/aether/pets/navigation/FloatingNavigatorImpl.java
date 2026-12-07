@@ -7,7 +7,7 @@ import com.aether.pets.api.navigation.TargetPoint;
 import com.aether.pets.api.navigation.TargetProvider;
 import com.aether.pets.api.pet.ActivePet;
 import com.aether.pets.config.MainConfig;
-import com.aether.pets.runtime.OwnerStateBuffer;
+import com.aether.pets.runtime.OwnerStateChannel;
 import com.aether.common.math.FastTrig;
 import org.bukkit.World;
 import org.jetbrains.annotations.Nullable;
@@ -140,11 +140,11 @@ public final class FloatingNavigatorImpl implements PetNavigator {
 
     /**
      * Lock-free asynchronous navigation step driven by {@link com.aether.runtime.loop.ShardedEventLoop}
-     * using pre-sampled triple-buffered {@link OwnerStateBuffer.OwnerState}.
+     * using pre-sampled triple-buffered {@link OwnerStateChannel.OwnerState}.
      */
     public boolean tickAsync(
         ActivePet pet,
-        OwnerStateBuffer.OwnerState state,
+        OwnerStateChannel.OwnerState state,
         boolean movementBlockedByAction
     ) {
         if (state == null || !state.alive || state.world == null) {

@@ -35,7 +35,9 @@ import com.aether.packet.MetadataSchemaRegistry;
 import com.aether.pets.packet.VirtualEntityGroup;
 import com.aether.pets.reaction.OwnerReactionController;
 import com.aether.pets.runtime.AetherPetsRuntime;
-import com.aether.pets.runtime.OwnerStateBuffer;
+import com.aether.pets.runtime.OwnerStateChannel;
+import com.aether.runtime.spatial.AsyncSpatialEngine;
+import com.aether.runtime.spatial.HighFreqPoseChannel;
 import com.aether.loop.ShardedEventLoop;
 import com.aether.pets.runtime.VoxelPassabilityMask;
 import com.aether.packet.SpatialViewerTracker;
@@ -77,7 +79,7 @@ public final class ActivePetImpl implements ActivePet {
     private final ActionContextImpl actionContext;
     private final ActionStateMachineImpl actionMachine;
     private final OwnerReactionController reactionController;
-    private final OwnerStateBuffer stateBuffer = new OwnerStateBuffer();
+    private final OwnerStateChannel stateBuffer = new OwnerStateChannel();
     private final ActionRenderSmoother renderSmoother = new ActionRenderSmoother();
     private final double[] renderScratch = new double[3];
     private final double[] actionOffsetScratch = new double[3];
@@ -90,20 +92,16 @@ public final class ActivePetImpl implements ActivePet {
     private volatile double renderZ;
     private volatile float renderYaw;
     private volatile float renderPitch;
-    private volatile @Nullable OwnerStateBuffer.OwnerState latestReaderState;
-    private volatile @Nullable ScheduledTask snapshotTask;
-
-    // Region-thread cached voxel mask metadata (zero-alloc)
-    private @Nullable UUID cachedMaskWorldId;
-    private int cachedMaskBaseX = Integer.MIN_VALUE;
-    private int cachedMaskBaseY = Integer.MIN_VALUE;
-    private int cachedMaskBaseZ = Integer.MIN_VALUE;
-    private int cachedMask27 = VoxelPassabilityMask.ALL_PASSABLE_MASK;
-    private int maskSampleCooldown;
+    private volatile @Nullable OwnerStateChannel.OwnerState latestReaderState;
+    private volatile @Nullable HighFreqPoseChannel ownerPose;
+    private volatile @Nullable ScheduledTask metadataTask;
+    private final AtomicBoolean maskInFlight = new AtomicBoolean();
+    private volatile @Nullable ShardedEventLoop.TickHandle tickHandle;
 
     // EventLoop-exclusive simulation state
     private boolean ownerHidden;
     private long tickCounter;
+    private long lastViewerCheckTick;
     private long lastViewerTopologyVersion = -1L;
     private double lastViewerCheckX;
     private double lastViewerCheckY;
@@ -125,7 +123,6 @@ public final class ActivePetImpl implements ActivePet {
     private volatile @Nullable String[] lastDisplayExtVals;
     private volatile @Nullable String[] lastFormatExtVals;
     private volatile @Nullable Component ownerThreadRenderedNametag;
-    private int nametagExtRefreshCooldown;
 
     public ActivePetImpl(
         AetherPetsRuntime runtime,
@@ -137,7 +134,7 @@ public final class ActivePetImpl implements ActivePet {
         this.runtime = runtime;
         this.ownerUuid = owner.getUniqueId();
         this.cachedOwnerName = owner.getName();
-        this.eventLoop = runtime.eventLoops().assignShard(ownerUuid);
+        this.eventLoop = runtime.eventLoops().spatialShard(ownerUuid);
         this.definition = definition;
         this.compiledDisplayName = CompiledPlaceholderTemplate.compile(
             MessageBundle.normalizePlaceholders(definition.displayName(), net.kyori.adventure.text.minimessage.tag.resolver.TagResolver.empty())
@@ -284,7 +281,7 @@ public final class ActivePetImpl implements ActivePet {
             }
             try {
                 EquipmentSlot slot = EquipmentSlot.valueOf(entry.getKey());
-                if (EntityCapabilities.resolveTargetSlot(appearance.entityType(), item.getType()).isPresent()) {
+                if (EntityCapabilities.resolveTargetSlot(appearance.entityType(), item, true).filter(slot::equals).isPresent()) {
                     primary.setEquipment(slot, SpigotConversionUtil.fromBukkitItemStack(item));
                 }
             } catch (IllegalArgumentException ignored) {
@@ -312,12 +309,16 @@ public final class ActivePetImpl implements ActivePet {
         return new Vec3(ownerX, targetY, ownerZ);
     }
 
-    public void start(Player owner, Runnable onRetired) {
+    public void start(Player owner) {
         if (!spawned.compareAndSet(false, true)) {
             return;
         }
 
-        sampleOwnerState(owner, true);
+        ownerPose = AsyncSpatialEngine.sharedOrLocal(runtime.plugin()).enableHighFreq(runtime.plugin(), ownerUuid);
+        stateBuffer.bind(ownerPose);
+        eventLoop.incrementAssignedLoad();
+        refreshOwnerContext(owner, true);
+        refreshOwnerPoseFlags(owner);
 
         if (definition.interactable()) {
             runtime.interactionRouter().registerEntity(entityGroup.primary().entityId(), this);
@@ -354,27 +355,20 @@ public final class ActivePetImpl implements ActivePet {
             }
             refreshViewersAsync(true);
         });
-        eventLoop.registerTickable(ownerUuid, this::tickOnEventLoop);
+        this.tickHandle = eventLoop.registerTickHandle(ownerUuid, this::tickOnEventLoop);
 
-        long samplePeriod = Math.max(1L, runtime.pluginConfig().performance().snapshotIntervalTicks());
-        this.snapshotTask = runtime.scheduler().runForEntityTimer(
-            owner,
-            task -> {
-                boolean deadStop = owner.isDead() && runtime.pluginConfig().settings().despawnOnDeath();
-                if (!spawned.get() || !owner.isOnline() || deadStop) {
-                    despawn();
-                    onRetired.run();
-                    return;
+        boolean dynamic = !compiledDisplayName.isStatic() || !ensureCompiledNametagFormat(runtime.pluginConfig().nametag()).isStatic();
+        if (dynamic || runtime.pluginConfig().visibility().hideWhenVanished()) {
+            metadataTask = runtime.scheduler().runForEntityTimer(owner, task -> {
+                refreshOwnerContext(owner, null);
+                if (dynamic && currentNametagVisible && !entityGroup.viewerSnapshot().isEmpty()
+                        && sampleNametagPlaceholdersOnOwnerThread(owner, false)) {
+                    eventLoop.execute(() -> {
+                        if (spawned.get()) applyNametagConfig(currentNickname, currentNametagVisible);
+                    });
                 }
-                sampleOwnerState(owner, false);
-            },
-            () -> {
-                despawn();
-                onRetired.run();
-            },
-            1L,
-            samplePeriod
-        );
+            }, null, 20L, 20L);
+        }
     }
 
     public void refreshMirrorSkinAsync() {
@@ -409,104 +403,65 @@ public final class ActivePetImpl implements ActivePet {
         }
     }
 
-    private void sampleOwnerState(Player owner, boolean forceMask) {
-        Location loc = owner.getLocation(stateBuffer.reusableLocation());
-        World currentWorld = loc.getWorld();
-        if (currentWorld == null) {
-            return;
-        }
-        UUID currentWorldId = currentWorld.getUID();
-        String worldName = currentWorld.getName();
-
-        var settingsCfg = runtime.pluginConfig().settings();
-        var visCfg = runtime.pluginConfig().visibility();
-        boolean hidden = (visCfg.hideWhenInvisible() && owner.isInvisible())
-            || (visCfg.hideWhenVanished() && isVanished(owner))
-            || visCfg.isGameModeHidden(owner.getGameMode())
-            || (visCfg.hideInCombat() && runtime.petManagerImpl().isInCombat(ownerUuid, visCfg.combatHideSeconds()))
-            || !settingsCfg.isWorldAllowed(worldName);
-
-        int stateFlags = 0;
-        if (owner.isSneaking()) stateFlags |= OwnerStateBuffer.FLAG_SNEAKING;
-        if (owner.isSprinting()) stateFlags |= OwnerStateBuffer.FLAG_SPRINTING;
-        if (owner.isSwimming()) stateFlags |= OwnerStateBuffer.FLAG_SWIMMING;
-        if (owner.isGliding()) stateFlags |= OwnerStateBuffer.FLAG_GLIDING;
-        if (owner.isSleeping()) stateFlags |= OwnerStateBuffer.FLAG_SLEEPING;
-        if (owner.isHandRaised()) stateFlags |= OwnerStateBuffer.FLAG_HAND_RAISED;
-        if (owner.isInsideVehicle()) stateFlags |= OwnerStateBuffer.FLAG_RIDING;
-        if (!owner.isOnGround()) stateFlags |= OwnerStateBuffer.FLAG_AIRBORNE;
-
-        int petBx = (int) Math.floor(renderX);
-        int petBy = (int) Math.floor(renderY);
-        int petBz = (int) Math.floor(renderZ);
-
-        boolean needResample = forceMask
-            || !currentWorldId.equals(cachedMaskWorldId)
-            || petBx != cachedMaskBaseX
-            || petBy != cachedMaskBaseY
-            || petBz != cachedMaskBaseZ
-            || maskSampleCooldown <= 0;
-
-        if (needResample) {
-            cachedMask27 = VoxelPassabilityMask.sampleMask27(currentWorld, petBx, petBy, petBz);
-            cachedMaskWorldId = currentWorldId;
-            cachedMaskBaseX = petBx;
-            cachedMaskBaseY = petBy;
-            cachedMaskBaseZ = petBz;
-            maskSampleCooldown = 10;
-        } else {
-            maskSampleCooldown--;
-        }
-
-        OwnerStateBuffer.OwnerState slot = stateBuffer.beginWrite();
-        slot.world = currentWorld;
-        slot.worldId = currentWorldId;
-        slot.eyeX = loc.getX();
-        slot.eyeY = loc.getY() + owner.getEyeHeight();
-        slot.eyeZ = loc.getZ();
-        slot.yaw = loc.getYaw();
-        slot.pitch = loc.getPitch();
-        slot.hidden = hidden;
-        slot.alive = owner.isOnline() && !owner.isDead();
-        slot.stateFlags = stateFlags;
-        slot.maskBaseX = cachedMaskBaseX;
-        slot.maskBaseY = cachedMaskBaseY;
-        slot.maskBaseZ = cachedMaskBaseZ;
-        slot.mask27 = cachedMask27;
-        stateBuffer.commitWrite();
-
-        // Periodically refresh dynamic external PAPI nametag placeholders strictly on owner's entity thread
-        // and only when visible & viewed, skipping MiniMessage deserialization when values are unchanged.
-        if (currentNametagVisible && !hidden) {
-            if (nametagExtRefreshCooldown <= 0) {
-                long snapPeriod = Math.max(1L, runtime.pluginConfig().performance().snapshotIntervalTicks());
-                nametagExtRefreshCooldown = (int) Math.max(1L, 20L / snapPeriod);
-                if (!entityGroup.viewerSnapshot().isEmpty() && sampleNametagPlaceholdersOnOwnerThread(owner, false)) {
-                    String nick = this.currentNickname;
-                    boolean vis = this.currentNametagVisible;
-                    eventLoop.execute(() -> {
-                        if (spawned.get()) {
-                            applyNametagConfig(nick, vis);
-                        }
-                    });
-                }
-            } else {
-                nametagExtRefreshCooldown--;
-            }
+    public void setOwnerFlag(int mask, boolean active) {
+        stateBuffer.setFlag(mask, active);
+        var channel = ownerPose;
+        if (channel != null && (mask & (HighFreqPoseChannel.SNEAKING | HighFreqPoseChannel.SPRINTING)) != 0) {
+            channel.setClientState(mask, active);
         }
     }
 
+    private void refreshOwnerPoseFlags(Player owner) {
+        setOwnerFlag(OwnerStateChannel.FLAG_SNEAKING, owner.isSneaking());
+        setOwnerFlag(OwnerStateChannel.FLAG_SPRINTING, owner.isSprinting());
+        setOwnerFlag(OwnerStateChannel.FLAG_SWIMMING, owner.isSwimming());
+        setOwnerFlag(OwnerStateChannel.FLAG_GLIDING, owner.isGliding());
+        setOwnerFlag(OwnerStateChannel.FLAG_SLEEPING, owner.isSleeping());
+        setOwnerFlag(OwnerStateChannel.FLAG_HAND_RAISED, owner.isHandRaised());
+        setOwnerFlag(OwnerStateChannel.FLAG_RIDING, owner.isInsideVehicle());
+    }
+
+    public void refreshOwnerContext(Player owner, @Nullable Boolean alive) {
+        var visibility = runtime.pluginConfig().visibility();
+        var currentWorld = owner.getWorld();
+        stateBuffer.setWorld(currentWorld);
+        if (alive != null) stateBuffer.setAlive(alive);
+        var scale = owner.getAttribute(org.bukkit.attribute.Attribute.SCALE);
+        stateBuffer.setScale(scale == null ? 1 : scale.getValue());
+        stateBuffer.setHidden((visibility.hideWhenInvisible() && owner.isInvisible())
+                || (visibility.hideWhenVanished() && isVanished(owner))
+                || visibility.isGameModeHidden(owner.getGameMode())
+                || !runtime.pluginConfig().settings().isWorldAllowed(currentWorld.getName()));
+    }
+
+    private void requestVoxel(OwnerStateChannel.OwnerState state) {
+        int x = (int) Math.floor(renderX);
+        int y = (int) Math.floor(renderY);
+        int z = (int) Math.floor(renderZ);
+        var current = stateBuffer.voxel();
+        UUID id = state.worldId;
+        World target = state.world;
+        if (!id.equals(worldId) || current != null && current.matches(id, x, y, z)
+                || !maskInFlight.compareAndSet(false, true)) return;
+        VoxelPassabilityMask.sampleAsync(runtime.plugin(), target, x, y, z, mask -> {
+            if (spawned.get()) stateBuffer.setVoxel(new OwnerStateChannel.VoxelSnapshot(id, x, y, z, mask));
+            maskInFlight.set(false);
+        });
+    }
+
     private void tickOnEventLoop() {
-        OwnerStateBuffer.OwnerState state = stateBuffer.acquireLatest();
+        OwnerStateChannel.OwnerState state = stateBuffer.acquireLatest();
         this.latestReaderState = state;
         int pulses = stateBuffer.drainPulses();
-        if (!spawned.get() || state == null || !state.alive) {
+        if (!spawned.get() || state == null) {
             return;
         }
 
         tickCounter++;
 
-        boolean shouldHide = state.hidden;
+        var visibility = runtime.pluginConfig().visibility();
+        boolean shouldHide = state.hidden || !state.alive
+                || visibility.hideInCombat() && runtime.petManagerImpl().isInCombat(ownerUuid, visibility.combatHideSeconds());
         if (shouldHide != ownerHidden) {
             ownerHidden = shouldHide;
             if (ownerHidden) {
@@ -523,6 +478,7 @@ public final class ActivePetImpl implements ActivePet {
         MainConfig.GeneralSettings genCfg = cfg.settings();
         MainConfig.PerformanceSettings perfCfg = cfg.performance();
 
+        requestVoxel(state);
         if (!navigator.tickAsync(this, state, actionMachine.isBlockingMovement())) {
             return;
         }
@@ -649,11 +605,13 @@ public final class ActivePetImpl implements ActivePet {
         double dx = renderX - lastViewerCheckX;
         double dy = renderY - lastViewerCheckY;
         double dz = renderZ - lastViewerCheckZ;
-        if (!force && currentTopology == lastViewerTopologyVersion && (dx * dx + dy * dy + dz * dz) < 1.0) {
+        if (!force && currentTopology == lastViewerTopologyVersion && (dx * dx + dy * dy + dz * dz) < 1.0
+                && tickCounter - lastViewerCheckTick < 4L * runtime.pluginConfig().performance().viewerRefreshIntervalTicks()) {
             return;
         }
 
         lastViewerTopologyVersion = currentTopology;
+        lastViewerCheckTick = tickCounter;
         lastViewerCheckX = renderX;
         lastViewerCheckY = renderY;
         lastViewerCheckZ = renderZ;
@@ -664,6 +622,7 @@ public final class ActivePetImpl implements ActivePet {
             renderY,
             renderZ,
             runtime.pluginConfig().performance().viewDistance(),
+            3.0,
             entityGroup.viewerKeysView()
         );
 
@@ -693,6 +652,7 @@ public final class ActivePetImpl implements ActivePet {
         }
     }
 
+    @SuppressWarnings("deprecation") // SuperVanish/PremiumVanish standard Bukkit metadata interop
     private static boolean isVanished(Player owner) {
         if (!owner.hasMetadata("vanished")) {
             return false;
@@ -713,7 +673,7 @@ public final class ActivePetImpl implements ActivePet {
         return runtime.pluginConfig().visual();
     }
 
-    public @Nullable OwnerStateBuffer.OwnerState latestOwnerState() {
+    public @Nullable OwnerStateChannel.OwnerState latestOwnerState() {
         return latestReaderState;
     }
 
@@ -894,7 +854,7 @@ public final class ActivePetImpl implements ActivePet {
         if (extBackend == null || !extBackend.isAvailable()) {
             return false;
         }
-        try (PlaceholderEvalScope ignored = PlaceholderEvalScope.open()) {
+        return PlaceholderEvalScope.call(() -> {
             String[] nextDisp = !compiledDisplayName.isStatic()
                 ? compiledDisplayName.evaluateTokenValues(extBackend, owner, owner)
                 : null;
@@ -917,7 +877,7 @@ public final class ActivePetImpl implements ActivePet {
                 this.ownerThreadRenderedNametag = null;
             }
             return true;
-        }
+        });
     }
 
     private void applyNametagConfig(@Nullable String nickname, boolean visible) {
@@ -1034,22 +994,32 @@ public final class ActivePetImpl implements ActivePet {
             return;
         }
 
-        ScheduledTask task = this.snapshotTask;
+        ScheduledTask task = this.metadataTask;
         if (task != null) {
             task.cancel();
-            this.snapshotTask = null;
+            this.metadataTask = null;
         }
+
+        AsyncSpatialEngine.sharedOrLocal(runtime.plugin()).disableHighFreq(runtime.plugin(), ownerUuid, ownerPose);
+        ownerPose = null;
 
         runtime.interactionRouter().unregisterEntity(entityGroup.primary().entityId());
         if (entityGroup.hitbox() != null) {
             runtime.interactionRouter().unregisterEntity(entityGroup.hitbox().entityId());
         }
 
-        eventLoop.unregisterTickable(ownerUuid, () -> {
+        Runnable cleanup = () -> {
             actionMachine.shutdown();
             entityGroup.destroyAll();
-            runtime.eventLoops().releaseShard(ownerUuid);
-        });
+            eventLoop.decrementAssignedLoad();
+        };
+        ShardedEventLoop.TickHandle handle = this.tickHandle;
+        this.tickHandle = null;
+        if (handle != null) {
+            handle.cancel(cleanup);
+        } else {
+            eventLoop.execute(cleanup);
+        }
 
         if (PetDespawnEvent.getHandlerList().getRegisteredListeners().length > 0) {
             runOnOwnerThread(() -> Bukkit.getPluginManager().callEvent(new PetDespawnEvent(this)));

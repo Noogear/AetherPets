@@ -29,18 +29,17 @@ final class TestPacketEventsBootstrap {
         }
 
         PacketEventsSettings settings = new PacketEventsSettings()
-            .checkForUpdates(false)
-            .bStats(false);
+            .checkForUpdates(false);
 
         ServerManager serverManager = new ServerManager() {
             @Override
             public ServerVersion getVersion() {
-                return ServerVersion.V_1_21_4;
+                return ServerVersion.V_26_3;
             }
 
             @Override
             public Object getRegistryCacheKey(com.github.retrooper.packetevents.protocol.player.User user, ClientVersion version) {
-                return ServerVersion.V_1_21_4;
+                return ServerVersion.V_26_3;
             }
         };
 

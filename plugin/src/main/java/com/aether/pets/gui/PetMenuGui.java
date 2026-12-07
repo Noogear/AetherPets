@@ -1,6 +1,7 @@
 package com.aether.pets.gui;
 
 import com.aether.config.paper.MessageBundle;
+import com.aether.gui.dialog.InteractionPromptService.TextPromptSpec;
 import com.aether.gui.menu.ActionContext;
 import com.aether.gui.menu.ActionResult;
 import com.aether.gui.menu.ContextKey;
@@ -76,6 +77,7 @@ public final class PetMenuGui {
                 return EntryData.builder(session)
                     .prototype(AetherPetsRuntime.ITEM_FACTORY.toBukkit(def.displayItem(), viewer))
                     .attr(PET_ID, def.id())
+                    .remember(def)
                     .var("pet.id", def.id())
                     .parsedVar("pet.name", def.displayName())
                     .var("pet.selected", isSelected)
@@ -98,6 +100,10 @@ public final class PetMenuGui {
                             MessageBundle.component("pet_name", runtime.messageService().deserialize(rawDisplay))
                         );
                         markViewerDirty(viewer.getUniqueId());
+                        runtime.invalidatePlayerPlaceholders(viewer.getUniqueId());
+                        if (ctx.window() != null && ctx.click() != null) {
+                            com.aether.gui.window.SparrowWindows.playSuccessRipple(ctx.window(), new int[]{ctx.click().windowSlot()});
+                        }
                     }, null);
                 }
             });
@@ -110,6 +116,7 @@ public final class PetMenuGui {
                 .map(UserPetData::enabled).orElse(true);
             runtime.petManagerImpl().setEnabled(viewer, !current);
             markViewerDirty(viewer.getUniqueId());
+            runtime.invalidatePlayerPlaceholders(viewer.getUniqueId());
             return ActionResult.OK;
         };
 
@@ -123,6 +130,7 @@ public final class PetMenuGui {
                 .map(UserPetData::randomOnRespawn).orElse(false);
             runtime.petManagerImpl().setRandomOnRespawn(viewer, !current);
             markViewerDirty(viewer.getUniqueId());
+            runtime.invalidatePlayerPlaceholders(viewer.getUniqueId());
             return ActionResult.OK;
         };
 
@@ -132,10 +140,7 @@ public final class PetMenuGui {
                 runtime.messageService().send(viewer, "common.no-permission");
                 return ActionResult.FAIL;
             }
-            if (ctx.window() != null) {
-                ctx.window().close();
-            }
-            openRenamePrompt(runtime, viewer);
+            openRenamePrompt(ctx.window(), runtime, viewer);
             return ActionResult.OK;
         };
 
@@ -149,6 +154,7 @@ public final class PetMenuGui {
                 .map(UserPetData::nicknameVisible).orElse(false);
             runtime.petManagerImpl().setNicknameVisible(viewer, !vis);
             markViewerDirty(viewer.getUniqueId());
+            runtime.invalidatePlayerPlaceholders(viewer.getUniqueId());
             return ActionResult.OK;
         };
 
@@ -189,32 +195,27 @@ public final class PetMenuGui {
         runtime.menuHost().open("pets", player, session);
     }
 
-    private static void openRenamePrompt(AetherPetsRuntime runtime, Player viewer) {
+    private static void openRenamePrompt(@org.jetbrains.annotations.Nullable net.momirealms.sparrow.ui.window.Window parent, AetherPetsRuntime runtime, Player viewer) {
         MessageBundle messages = runtime.messageService();
         Locale locale = viewer.locale();
         String current = runtime.petManagerImpl().getUserData(viewer.getUniqueId())
             .map(UserPetData::nickname)
             .orElse("");
-        runtime.menuHost().openTextInput(
-            viewer,
-            runtime.pluginConfig().settings().preferDialog(),
+        runtime.menuHost().prompts().openText(parent, viewer, new TextPromptSpec(
             messages.render(locale, "ui.prompt.rename-title"),
             messages.render(locale, "pet.prompt-rename"),
             current != null ? current : "",
             messages.render(locale, "ui.prompt.submit"),
             messages.render(locale, "ui.prompt.cancel"),
-            messages.render(locale, "pet.prompt-rename"),
-            messages.render(locale, "pet.rename-cancelled"),
             text -> {
-                String trimmed = text.trim();
-                if (trimmed.isEmpty()) {
+                if (text.isEmpty()) {
                     messages.send(viewer, "pet.rename-cancelled");
-                    return;
+                    return false;
                 }
-                if (runtime.petManagerImpl().tryApplyNickname(viewer, trimmed)) {
-                    markViewerDirty(viewer.getUniqueId());
-                }
-            }
-        );
+                if (!runtime.petManagerImpl().tryApplyNickname(viewer, text)) return false;
+                markViewerDirty(viewer.getUniqueId());
+                runtime.invalidatePlayerPlaceholders(viewer.getUniqueId());
+                return true;
+            }, () -> messages.send(viewer, "pet.rename-cancelled")));
     }
 }

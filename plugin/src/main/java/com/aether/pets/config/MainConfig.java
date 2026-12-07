@@ -1,5 +1,6 @@
 package com.aether.pets.config;
 
+import com.aether.runtime.PaperMaterials;
 import com.aether.database.DatabaseConfig;
 
 import com.aether.config.annotation.Comment;
@@ -15,7 +16,7 @@ import com.aether.config.diagnostic.DiagnosticCategory;
 import com.aether.config.node.SourceSpan;
 import com.aether.config.paper.PaperCodecs;
 import com.aether.text.SoundSpec;
-import com.aether.item.ItemMatcher;
+import com.aether.item.CompiledItemMatcher;
 import com.aether.pets.api.math.Vec3;
 import org.bukkit.Bukkit;
 import org.bukkit.GameMode;
@@ -37,12 +38,12 @@ import java.util.stream.Collectors;
  */
 @Header({
     "AetherPets 主配置文件",
-    "适配 Paper & Folia 1.21.4+ 高性能纯发包浮空宠物插件",
-    "本地化消息请查看 lang/zh_CN.yml，宠物模板请查看 pets/ 目录"
+    "适配 Paper & Folia 26.3+ 的高性能浮空宠物插件",
+    "语言文件位于 lang/ 目录，宠物模板位于 pets/ 目录，动作与触发位于 actions/ 目录"
 })
 @Version(value = 4, key = "config-version", autoBackup = true)
 public record MainConfig(
-    @Comment("插件默认语言（支持 zh_CN / en_US）")
+    @Comment("插件默认语言（支持 zh_CN / en_US，对应 lang/ 目录下的语言文件）")
     @Default("zh_CN")
     String locale,
 
@@ -50,37 +51,38 @@ public record MainConfig(
     @RequiresRestart("commands")
     CommandSettings commands,
 
-    @Comment("数据存储配置（支持 YAML / SQLITE / MYSQL / MARIADB / POSTGRESQL）")
+    @Comment("数据存储配置（支持 YAML / SQLITE / MYSQL / MARIADB / POSTGRESQL；修改存储方式或数据库连接需重启服务器生效）")
+    @RequiresRestart("database")
     DatabaseConfig database,
 
     @Comment("全局运行参数")
     GeneralSettings settings,
 
-    @Comment("自动隐藏与死亡收回策略配置")
+    @Comment("宠物自动隐藏策略配置")
     VisibilitySettings visibility,
 
-    @Comment("宠物自定义昵称长度、字符集、违禁词、冷却与富文本配置")
+    @Comment("宠物自定义昵称规则配置（长度、字符集、敏感词、冷却与颜色标签）")
     NicknameSettings nickname,
 
-    @Comment("浮空跟随与物理动力学参数")
+    @Comment("浮空跟随与移动手感参数")
     MovementSettings movement,
 
-    @Comment("发包与视野追踪性能优化参数")
+    @Comment("视野范围与性能调节参数")
     PerformanceSettings performance,
 
-    @Comment("发包实体交互、碰撞箱与穿戴物品风控配置")
+    @Comment("宠物点击交互、碰撞区域与换装风控配置")
     InteractionSettings interaction,
 
     @Comment("权限检查与解锁列表短效缓存配置")
     PermissionSettings permissions,
 
-    @Comment("第三方钩子开关配置")
+    @Comment("第三方插件联动开关配置")
     HooksSettings hooks,
 
-    @Comment("宠物头顶悬浮名牌（TextDisplay）样式配置")
+    @Comment("宠物头顶悬浮名牌样式配置")
     NametagSettings nametag,
 
-    @Comment("Display 展示实体与盔甲架默认渲染参数")
+    @Comment("悬浮展示物品与盔甲架默认外观参数")
     VisualSettings visual
 ) {
 
@@ -128,8 +130,11 @@ public record MainConfig(
     }
 
     public record CommandSettings(
+        @Comment("主命令名称（例如设为 aetherpets 即 /aetherpets）")
         @Default("aetherpets") String primary,
+        @Comment("快捷命令别名列表")
         List<String> aliases,
+        @Comment("命令帮助中显示的简短描述")
         @Default("AetherPets management command") String description
     ) {
         public static final CommandSettings DEFAULT = new CommandSettings(
@@ -147,9 +152,9 @@ public record MainConfig(
     }
 
     public record HooksSettings(
-        @Comment("是否启用 PlaceholderAPI 占位符扩展联动（%aetherpets_*%）")
+        @Comment("是否注册 PlaceholderAPI 占位符扩展（如 %aetherpets_pet%、%aetherpets_pet_name%、%aetherpets_nickname%、%aetherpets_enabled%、%aetherpets_unlocked_count%、%aetherpets_has_pet_<id>% 等）")
         @Default("true") boolean placeholderApiEnabled,
-        @Comment("是否在消息、菜单与名牌中解析外部 PlaceholderAPI 变量")
+        @Comment("是否在消息、菜单与名牌中解析其他插件提供的 PlaceholderAPI 变量")
         @Default("true") boolean parseExternalPlaceholders
     ) {
         public static final HooksSettings DEFAULT = new HooksSettings(true, true);
@@ -295,10 +300,6 @@ public record MainConfig(
         @Default("true")
         private boolean autoShowNametagOnRename = true;
 
-        @Comment("是否在支持的 Paper 版本优先使用 Dialog 原生输入弹窗（关闭则使用聊天栏输入）")
-        @Default("true")
-        private boolean preferDialog = true;
-
         @Comment("主人死亡时是否立即收回宠物")
         @Default("true")
         private boolean despawnOnDeath = true;
@@ -308,16 +309,16 @@ public record MainConfig(
         @Default("0.65")
         private double defaultScale = 0.65;
 
-        @Comment("宠物模板未单独指定高度偏移时的默认 Y 轴额外偏移")
+        @Comment("宠物模板未单独指定高度偏移时的默认 Y 轴额外偏移（单位：格）")
         @Range(min = -5.0, max = 5.0, clamp = true)
         @Default("0.0")
         private double defaultHeightOffset = 0.0;
 
-        @Comment("世界过滤模式: BLACK_LIST（禁用列表）/ WHITE_LIST（仅允许白名单世界）")
+        @Comment("世界过滤模式：BLACK_LIST（禁用列表）/ WHITE_LIST（仅允许白名单世界）")
         @Default("BLACK_LIST")
         private FilterMode worldFilterMode = FilterMode.BLACK_LIST;
 
-        @Comment("禁止宠物出现的世界名称列表（忽略大小写；BLACK_LIST 模式生效）")
+        @Comment("禁止宠物出现的世界名称列表（忽略大小写；BLACK_LIST 模式生效，默认含示例世界名，可按需修改或留空）")
         private List<String> worldBlacklist = List.of("blacklisted_world");
 
         @Comment("仅允许宠物出现的世界名称列表（忽略大小写；WHITE_LIST 模式生效）")
@@ -362,9 +363,6 @@ public record MainConfig(
             return autoShowNametagOnRename;
         }
 
-        public boolean preferDialog() {
-            return preferDialog;
-        }
 
         public boolean despawnOnDeath() {
             return despawnOnDeath;
@@ -415,7 +413,7 @@ public record MainConfig(
         @Default("true")
         private boolean hideWhenInvisible = true;
 
-        @Comment("主人处于隐身管理模式（vanished metadata）时是否自动隐藏宠物")
+        @Comment("主人处于管理员隐身状态时是否自动隐藏宠物")
         @Default("true")
         private boolean hideWhenVanished = true;
 
@@ -423,12 +421,12 @@ public record MainConfig(
         @Default("false")
         private boolean hideInCombat = false;
 
-        @Comment("战斗隐藏持续时间（秒）")
+        @Comment("战斗状态自动隐藏持续时间（单位：秒，脱战后恢复显示）")
         @Range(min = 1, max = 300, clamp = true)
         @Default("10")
         private int combatHideSeconds = 10;
 
-        @Comment("自动隐藏宠物的玩家游戏模式列表（默认仅 SPECTATOR）")
+        @Comment("自动隐藏宠物的玩家游戏模式列表（可选：SURVIVAL / CREATIVE / ADVENTURE / SPECTATOR）")
         private List<String> hiddenGamemodes = List.of("SPECTATOR");
 
         private transient Set<GameMode> compiledHiddenGameModes = EnumSet.of(GameMode.SPECTATOR);
@@ -501,37 +499,37 @@ public record MainConfig(
         @Default("11.0")
         private double maxSpeed = 11.0;
 
-        @Comment("临界阻尼弹簧刚度（越大跟随越紧致）")
+        @Comment("跟随响应紧致度（数值越大，宠物起步和跟上主人的反应越快）")
         @Range(min = 1.0, max = 100.0, clamp = true)
         @Default("26.0")
         private double springStiffness = 26.0;
 
-        @Comment("临界阻尼系数（抑制过冲与来回晃动）")
+        @Comment("跟随刹车平稳度（数值越大，宠物到达位置时越平稳、不易来回晃动）")
         @Range(min = 0.5, max = 50.0, clamp = true)
         @Default("9.8")
         private double springDamping = 9.8;
 
-        @Comment("浮空上下呼吸起伏振幅（格，仅作用于渲染层，不漂移物理坐标）")
+        @Comment("浮空上下呼吸起伏振幅（单位：格；仅影响上下漂浮视觉效果，不改变实际跟随位置，设为 0 可关闭）")
         @Range(min = 0.0, max = 1.5, clamp = true)
         @Default("0.14")
         private double bobbingAmplitude = 0.14;
 
-        @Comment("浮空呼吸起伏频率（弧度/tick）")
+        @Comment("浮空上下呼吸起伏速度（数值越大上下起伏越快，默认 0.12）")
         @Range(min = 0.01, max = 1.0, clamp = true)
         @Default("0.12")
         private double bobbingFrequency = 0.12;
 
-        @Comment("3D 轻量避障排斥力强度（防止贴墙、地面和天花板穿模）")
+        @Comment("3D 避障推离强度（防止贴墙、地面和天花板穿模）")
         @Range(min = 0.0, max = 50.0, clamp = true)
         @Default("16.0")
         private double avoidanceStrength = 16.0;
 
-        @Comment("与主人距离超过该值时触发安全螺旋瞬移（格）")
+        @Comment("与主人距离超过该值时直接瞬移回到主人身边（单位：格）")
         @Range(min = 6.0, max = 128.0, clamp = true)
         @Default("24.0")
         private double teleportDistance = 24.0;
 
-        @Comment("主人停止移动多久后判定为静止状态（tick，影响待机动作与发包节流，默认 20）")
+        @Comment("主人停止移动多久后判定为静止状态（单位：tick，影响待机动作触发，默认 20）")
         @Range(min = 1, max = 1200, clamp = true)
         @Default("20")
         private int idleDelayTicks = 20;
@@ -610,47 +608,43 @@ public record MainConfig(
     }
 
     public record PerformanceSettings(
-        @Comment("统一视野可见距离（格，进入该范围才通过发包生成宠物）")
+        @Comment("宠物可见距离（单位：格；其他玩家进入该范围内才能看到宠物）")
         @Range(min = 4.0, max = 128.0, clamp = true)
         @Default("36.0")
         double viewDistance,
 
-        @Comment("视野差分检测周期（单位：tick；结合空间网格拓扑版本号缓存，静止时几乎零开销）")
+        @Comment("宠物可见范围检测间隔（单位：tick，默认 10；玩家静止时开销极低）")
         @Range(min = 1, max = 200, clamp = true)
         @Default("10")
         int viewerRefreshIntervalTicks,
 
-        @Comment("主人静止且无动作时的降频同步间隔（单位：tick；设为 1 保持 20Hz 呼吸起伏丝滑无顿挫，不呼吸时底层发包器会自动零发包）")
+        @Comment("主人静止且无动作时的宠物位置更新间隔（单位：tick；设为 1 保持上下漂浮最流畅，调大可进一步省流）")
         @Range(min = 1, max = 20, clamp = true)
         @Default("1")
         int lodIdleIntervalTicks,
 
-        @Comment("位移静默阈值（格，低于该位移且无旋转变化时不发移动包）")
+        @Comment("位置变化忽略阈值（单位：格；低于该位移且无朝向变化时跳过同步以节省带宽）")
         @Range(min = 0.0001, max = 0.1, clamp = true)
         @Default("0.002")
         double moveEpsilon,
 
-        @Comment("角度静默阈值（度，低于该角度变化时不发转向包）")
+        @Comment("朝向变化忽略阈值（单位：度；低于该角度变化时跳过同步）")
         @Range(min = 0.1, max = 15.0, clamp = true)
         @Default("1.0")
         float rotationEpsilon,
 
-        @Comment("周期性绝对坐标纠偏间隔（单位：tick，防止相对移动定点小数累积误差）")
+        @Comment("定时校准宠物位置的间隔（单位：tick，防止长时间移动产生位置偏差）")
         @Range(min = 10, max = 400, clamp = true)
         @Default("40")
         int forceTeleportIntervalTicks,
 
-        @Comment("专用异步分片模拟循环线程数（0 = 自动按 CPU 核心数分配 1~4 线程，也可手动固定 1~8）")
+        @Comment("后台宠物计算线程数（0 = 自动按服务器核心数分配 1~4，也可手动固定 1~8；修改后需重启服务器生效）")
+        @RequiresRestart("performance.worker-threads")
         @Range(min = 0, max = 8, clamp = true)
         @Default("0")
-        int workerThreads,
-
-        @Comment("主人状态与局部避障掩码采样间隔（单位：tick，1 = 每 tick 采样最顺滑，2 = 减半主线程采样开销）")
-        @Range(min = 1, max = 10, clamp = true)
-        @Default("1")
-        int snapshotIntervalTicks
+        int workerThreads
     ) {
-        public static final PerformanceSettings DEFAULT = new PerformanceSettings(36.0, 10, 1, 0.002, 1.0f, 40, 0, 1);
+        public static final PerformanceSettings DEFAULT = new PerformanceSettings(36.0, 10, 1, 0.002, 1.0f, 40, 0);
 
         public double viewDistanceSq() {
             return viewDistance * viewDistance;
@@ -666,36 +660,33 @@ public record MainConfig(
     }
 
     public record EquipFilterSettings(
-        @Comment("穿戴材质过滤模式: BLACK_LIST / WHITE_LIST")
+        @Comment("物品过滤模式：BLACK_LIST（禁止下方列表）/ WHITE_LIST（仅允许下方列表）")
         @Default("BLACK_LIST") FilterMode filterMode,
-        @Comment("禁止或仅允许穿戴的物品列表（支持原版材质、MATERIAL@CMD、#标签 与 craftengine:/itemsadder: 等自定义物品）")
-        List<String> materials,
+        @Comment("禁止或仅允许穿戴的物品列表（支持原版材质、材质@CustomModelData、#标签 与 CraftEngine/ItemsAdder 等自定义物品）")
+        CompiledItemMatcher materials,
         @Comment("是否禁止穿戴带自定义名称的物品（防误投重要/绑定装备）")
         @Default("false") boolean blockNamedItems,
         @Comment("是否禁止穿戴带附魔的物品")
         @Default("false") boolean blockEnchantedItems,
-        @Comment("是否禁止穿戴带自定义模型/ItemModel/PDC 数据的物品")
+        @Comment("是否禁止穿戴带有自定义外观或特殊数据的物品")
         @Default("false") boolean blockCustomItems,
-        @Comment("用于右键一键卸下宠物装备的物品材质（默认 SHEARS）")
+        @Comment("用于右键一键卸下宠物全部穿戴装备的物品材质（默认 SHEARS 剪刀）")
         @Default("SHEARS") String unequipMaterial,
-        @Comment("是否允许将带有 CustomModelData / ItemModel / 头部 Equippable 的自定义物品作为帽子穿戴到宠物头部")
+        @Comment("是否允许将带有自定义外观模型或支持头戴的物品作为帽子穿戴到宠物头部")
         @Default("true") boolean allowCustomHats
     ) {
         public static final EquipFilterSettings DEFAULT = new EquipFilterSettings(
-            FilterMode.BLACK_LIST, List.of(), false, false, false, "SHEARS", true
+            FilterMode.BLACK_LIST, CompiledItemMatcher.EMPTY, false, false, false, "SHEARS", true
         );
 
         public EquipFilterSettings {
             if (filterMode == null) filterMode = FilterMode.BLACK_LIST;
-            materials = materials == null ? List.of() : materials.stream()
-                .filter(s -> s != null && !s.isBlank())
-                .map(String::trim)
-                .toList();
+            if (materials == null) materials = CompiledItemMatcher.EMPTY;
             if (unequipMaterial == null || unequipMaterial.isBlank()) unequipMaterial = "SHEARS";
         }
 
         public Material resolvedUnequipMaterial() {
-            Material m = Material.matchMaterial(unequipMaterial.trim());
+            Material m = PaperMaterials.find(unequipMaterial.trim());
             return m != null ? m : Material.SHEARS;
         }
 
@@ -703,7 +694,7 @@ public record MainConfig(
             if (material == null) {
                 return false;
             }
-            boolean listed = materials.stream().anyMatch(s -> s.equalsIgnoreCase(material.name()));
+            boolean listed = materials.matches(material);
             return filterMode == FilterMode.WHITE_LIST ? listed : !listed;
         }
 
@@ -711,56 +702,55 @@ public record MainConfig(
             if (item == null) {
                 return false;
             }
-            if (materials.isEmpty()) {
-                return filterMode == FilterMode.BLACK_LIST;
-            }
-            boolean matched = ItemMatcher.matchesAny(item, ItemMatcher.parseAll(materials));
+            boolean matched = materials.matches(item);
             return filterMode == FilterMode.WHITE_LIST ? matched : !matched;
         }
     }
 
     public record InteractionSettings(
-        @Comment("碰撞箱模式: INTERACTION_ENTITY（推荐，独立隐形发包交互盒）/ NATIVE（主实体原生碰撞）/ NONE（完全穿透）")
+        @Comment("点击区域模式：INTERACTION_ENTITY（推荐，独立隐形点击区域）/ NATIVE（直接点击宠物模型本身）/ NONE（完全穿透）")
         @Default("INTERACTION_ENTITY")
         HitboxMode hitboxMode,
 
+        @Comment("默认隐形点击区域宽度（单位：格，可在单个宠物模板中覆写）")
         @Range(min = 0.2, max = 4.0, clamp = true)
         @Default("0.8")
         float defaultHitboxWidth,
 
+        @Comment("默认隐形点击区域高度（单位：格，可在单个宠物模板中覆写）")
         @Range(min = 0.2, max = 4.0, clamp = true)
         @Default("0.9")
         float defaultHitboxHeight,
 
-        @Comment("同玩家同实体交互包防抖窗口（毫秒，自动合并右键触发的 INTERACT 与 INTERACT_AT）")
+        @Comment("防止单次右键重复触发的冷却时间（单位：毫秒）")
         @Range(min = 0, max = 2000, clamp = true)
         @Default("150")
         long debounceMs,
 
-        @Comment("是否允许主人潜行右键宠物快捷打开管理菜单")
+        @Comment("是否允许主人潜行右键宠物快捷打开管理菜单（开启 equip-require-sneak 时，手持可穿戴或卸装物品会优先换装/卸装，空手潜行右键则打开菜单）")
         @Default("true")
         boolean sneakRightClickMenu,
 
-        @Comment("是否允许主人手持可穿戴装备/物品右键宠物为其换装（手持卸装物品右键可卸下全部穿戴）")
+        @Comment("是否允许主人手持装备或物品为宠物换装（需拥有 aetherpets.equip 权限；配合 equip-require-sneak 决定是否需潜行右键，手持 equip-filter.unequip-material 指定物品可一键卸下全部穿戴）")
         @Default("true")
         boolean equipEnabled,
 
-        @Comment("右键穿戴模式: COSMETIC（纯外观投影，不消耗背包物品）/ PHYSICAL（真实消耗背包物品并在卸下时返还）")
+        @Comment("宠物换装模式：COSMETIC（纯外观展示，不消耗背包物品）/ PHYSICAL（真实消耗背包物品并在卸下时返还）")
         @Default("COSMETIC")
         EquipMode equipMode,
 
-        @Comment("是否要求潜行（Shift+右键）携带物品时才为宠物换装（避免普通手持物品右键抚摸时误换装；空手潜行右键仍会打开菜单）")
+        @Comment("是否要求潜行（Shift+右键）携带物品时才为宠物换装（避免普通手持物品右键抚摸时误换装；空手潜行右键仍按上方配置打开菜单）")
         @Default("true")
         boolean equipRequireSneak,
 
-        @Comment("宠物穿戴装备风控过滤与卸装工具配置")
+        @Comment("宠物穿戴装备过滤规则与卸装工具配置")
         EquipFilterSettings equipFilter,
 
-        @Comment("为宠物穿戴自定义装备时的提示音效（支持 none 静音或 key;volume;pitch）")
+        @Comment("为宠物穿戴装备时播放的音效（格式：音效名;音量;音调，填 none 可静音）")
         @Default("item.armor.equip_generic;0.75;1.15")
         SoundSpec equipSound,
 
-        @Comment("一键卸下宠物自定义穿戴装备时的提示音效")
+        @Comment("一键卸下宠物装备时播放的音效（格式：音效名;音量;音调，填 none 可静音）")
         @Default("entity.sheep.shear;0.7;1.2")
         SoundSpec unequipSound
     ) {
@@ -802,44 +792,48 @@ public record MainConfig(
         @Default("true")
         private boolean applyFormatWithoutNickname = true;
 
-        @Comment("名牌朝向约束: FIXED / VERTICAL / HORIZONTAL / CENTER")
+        @Comment("名牌朝向模式：FIXED（固定）/ VERTICAL（仅左右跟随玩家视角）/ HORIZONTAL（仅上下跟随）/ CENTER（始终完全正对玩家）")
         @Default("VERTICAL")
         private BillboardMode billboard = BillboardMode.VERTICAL;
 
+        @Comment("单行文字最大宽度（像素，超出自动换行）")
         @Range(min = 40, max = 512, clamp = true)
         @Default("200")
         private int lineWidth = 200;
 
-        @Comment("背景颜色（支持 #AARRGGBB、#RRGGBB、'transparent' 或 'default'）")
+        @Comment("名牌背景颜色（支持 #AARRGGBB、#RRGGBB、'transparent' 全透明 或 'default' 原版半透明黑底）")
         @Default("transparent")
         private String backgroundColor = "transparent";
 
+        @Comment("文字不透明度（默认 -1 表示完全不透明；取值 -128~127 对应 0~255 透明度，例如 -1=100%、-64≈75%、127≈50%）")
         @Range(min = -128, max = 127, clamp = true)
         @Default("-1")
         private byte textOpacity = -1;
 
+        @Comment("是否开启文字投影")
         @Default("true")
         private boolean shadow = true;
 
+        @Comment("是否允许隔墙透视看到名牌")
         @Default("false")
         private boolean seeThrough = false;
 
-        @Comment("名牌缩放最小下限")
+        @Comment("名牌缩放最小下限（防止体型很小的宠物名牌过小看不清）")
         @Range(min = 0.05, max = 5.0, clamp = true)
         @Default("0.5")
         private float minScale = 0.5f;
 
-        @Comment("名牌相对宠物缩放倍率的额外增量")
+        @Comment("名牌在宠物缩放倍率基础上的额外增量（实际缩放 = max(min-scale, 宠物缩放 + scale-bonus)）")
         @Range(min = 0.0, max = 3.0, clamp = true)
         @Default("0.25")
         private float scaleBonus = 0.25f;
 
-        @Comment("常规实体名牌相对乘骑点的垂直偏移")
+        @Comment("常规宠物名牌相对宠物头顶基准点的垂直偏移（单位：格）")
         @Range(min = -2.0, max = 4.0, clamp = true)
         @Default("0.25")
         private float yOffset = 0.25f;
 
-        @Comment("Marker 盔甲架名牌的垂直偏移")
+        @Comment("无碰撞体积盔甲架宠物名牌的垂直偏移（单位：格）")
         @Range(min = -2.0, max = 4.0, clamp = true)
         @Default("0.65")
         private float markerYOffset = 0.65f;
@@ -966,21 +960,21 @@ public record MainConfig(
     }
 
     public record VisualSettings(
-        @Comment("ItemDisplay 物品展示变换模式: NONE / THIRDPERSON_LEFTHAND / THIRDPERSON_RIGHTHAND / FIRSTPERSON_LEFTHAND / FIRSTPERSON_RIGHTHAND / HEAD / GUI / GROUND / FIXED")
+        @Comment("悬浮物品宠物的默认摆放视角：NONE / THIRDPERSON_LEFTHAND / THIRDPERSON_RIGHTHAND / FIRSTPERSON_LEFTHAND / FIRSTPERSON_RIGHTHAND / HEAD / GUI / GROUND / FIXED")
         @Default("FIXED")
         String itemDisplayTransform,
 
-        @Comment("Display 实体默认插值时长（tick，0~40）")
+        @Comment("悬浮物品/方块宠物的动作过渡平滑时长（单位：tick，范围 0~40，0 为立即切换）")
         @Range(min = 0, max = 40, clamp = true)
         @Default("2")
         int displayInterpolationDuration,
 
-        @Comment("动作中粒子默认基础扩散速度")
+        @Comment("动作粒子效果的默认基础扩散速度")
         @Range(min = 0.0, max = 2.0, clamp = true)
         @Default("0.02")
         double particleSpeed,
 
-        @Comment("盔甲架各基础姿态预设（standing / sitting / crouching / sleeping）")
+        @Comment("盔甲架宠物的默认姿态角度预设（standing / sitting / crouching / sleeping，单位：度）")
         ArmorStandPosePresets armorStandPoses
     ) {
         public static final VisualSettings DEFAULT = new VisualSettings(

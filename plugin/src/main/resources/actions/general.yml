@@ -1,7 +1,24 @@
-############################################################
-#                    通用宠物动作脚本集                      #
-#   所有动作均在加载期预编译为零 GC 轨道指令，支持热重载覆写     #
-############################################################
+################################################################
+#                       通用宠物动作脚本集                       #
+#  支持直接修改或在自定义 .yml 中同名覆盖，/apets reload 热重载  #
+#                                                              #
+#  常用字段说明：                                               #
+#  - category（分类与默认优先级，高优先级可打断低优先级）：       #
+#    IDLE=10（待机）、REACTION=15（主人联动）、                   #
+#    APPEARANCE=20（外观姿态）、EMOTE=30（互动表情）、            #
+#    COMBAT=40（战斗表现）；也可填 priority 手动覆写优先级        #
+#  - duration：持续时长（单位：tick，20 ticks = 1 秒；           #
+#    设为 0 表示持续播放直到被打断或手动停止）                   #
+#  - suppress-bobbing：true 时播放期间暂停默认上下漂浮           #
+#  - stop-when：自动停止条件（如 OWNER_MOVED 主人移动即停止）     #
+#  - blocking-movement：true 时由动作接管宠物移动轨迹            #
+#  - timeline / repeat 指令：sound / particle / pose / trait /   #
+#    status / anim / equip / limb / display                     #
+#    其中 display 的 rot=x,y,z,w 为四元数旋转参数，              #
+#    scale 为缩放倍率，interp 为平滑过渡时长（tick）             #
+#  - 末尾的 special 为通用兜底入口：优先按 triggers.yml 中的     #
+#    species-routes.special 播放对应生物专属动作，未配置则回退   #
+################################################################
 
 actions:
   idle_look_around:

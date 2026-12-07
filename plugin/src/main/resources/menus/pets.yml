@@ -1,21 +1,29 @@
-# 浮空宠物选择菜单
-# 数据源: pets:unlocked (条目图标自动使用宠物配置的显示物品)
-# 菜单占位符: {pet.enabled}, {pet.enabled_status}, {pet.random}, {pet.random_status},
+# ==============================================================================
+# AetherPets 宠物仓库菜单配置
+# - title / 按钮名称与描述均支持 MiniMessage 与 <lang:键名>（对应 lang/*.yml）
+# - layout 为箱子格子布局，固定每行 9 列、共 1~6 行，每个字符对应下方 icons 中的图标
+# - 数据源: pets:unlocked（自动列出玩家已解锁宠物，图标复用宠物模板的 menu-item）
+# - 菜单变量: {pet.enabled}, {pet.enabled_status}, {pet.random}, {pet.random_status},
 #             {pet.nickname}, {pet.nickname_visible}, {pet.nickname_status}
-# 条目占位符: {pet.id}, {pet.name}, {pet.selected}
-# 分页占位符: {page.current}, {page.total}, {page.has_prev}, {page.has_next}
-# 动作: call: pet:switch / call: pet:toggle_random / call: pet:toggle_enabled /
-#       call: pet:rename / call: pet:toggle_nickname / page: prev / page: next / close
+# - 条目变量: {pet.id}, {pet.name}, {pet.selected}
+# - 分页变量: {page.current}, {page.total}, {page.has_prev}, {page.has_next}
+# - 内置点击动作: call: pet:switch / call: pet:toggle_random / call: pet:toggle_enabled /
+#                 call: pet:rename / call: pet:toggle_nickname / page: prev / page: next / close
+# - 按钮所需权限: R(随机切换)=aetherpets.random，N(左键改名)=aetherpets.rename，
+#                 N(右键名牌开关)=aetherpets.nametag
+# ==============================================================================
 title: '<lang:ui.pets.title>'
+# 标题自动刷新间隔（单位：tick，20 ticks = 1 秒；0 表示不定时刷新）
 title-update: 0
 options:
+  # 防止连点的最小点击间隔（单位：毫秒）
   min-click-delay: 100
-  shared-pane: false
 events:
   open:
   - 'sound: minecraft:block.chest.open'
   close:
   - 'sound: minecraft:block.chest.close'
+# 界面布局（9 列 × 6 行）：#=边框，.=宠物列表槽位，<=上一页，>=下一页，R=随机开关，E=显示开关，N=昵称与名牌
 layout:
 - '#########'
 - '#.......#'
@@ -29,10 +37,12 @@ icons:
       material: GRAY_STAINED_GLASS_PANE
       name: ' '
       hide-tooltip: true
+  # 动态宠物列表槽位：empty-icon 指定无已解锁宠物时显示的占位图标；lore-mode 可选 replace(替换) / append(追加)
   '.':
     source: 'pets:unlocked'
     empty-icon: 'X'
     lore-mode: replace
+    # 条件图标列表：按顺序匹配 condition，满足时覆写下方默认 display（此处用于高亮当前选中宠物）
     icons:
     - condition: '{pet.selected} == true'
       display:
@@ -44,10 +54,12 @@ icons:
       name: '<lang:ui.pets.entry-available-name>'
       lore:
       - '<lang:ui.pets.entry-available-lore>'
+    # 点击事件支持 all(任意点击) / left(左键) / right(右键) 等按键类型
     actions:
       all:
       - 'sound: minecraft:ui.button.click'
       - 'call: pet:switch'
+  # 无可用宠物时的提示图标
   X:
     display:
       material: BARRIER
@@ -82,6 +94,7 @@ icons:
       all:
       - 'sound: minecraft:ui.button.click'
       - 'page: next'
+  # 复活随机切换宠物按钮（需 aetherpets.random 权限）
   R:
     icons:
     - condition: '{pet.random} == true'
@@ -97,6 +110,7 @@ icons:
       all:
       - 'sound: minecraft:ui.button.click'
       - 'call: pet:toggle_random'
+  # 临时显示/隐藏宠物按钮
   E:
     icons:
     - condition: '{pet.enabled} == true'
@@ -112,6 +126,7 @@ icons:
       all:
       - 'sound: minecraft:ui.button.click'
       - 'call: pet:toggle_enabled'
+  # 昵称与名牌按钮（左键改名需 aetherpets.rename，右键切换名牌需 aetherpets.nametag）
   N:
     display:
       material: NAME_TAG

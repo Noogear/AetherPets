@@ -89,7 +89,7 @@ class ActionScriptEngineTest {
 
     @Test
     void classpathActionCatalogCompilesWithoutDiagnosticsAndBuildsDistinctMotionCurves() {
-        MetadataSchemaRegistry schema = new MetadataSchemaRegistry(ServerVersion.V_1_21_4);
+        MetadataSchemaRegistry schema = new MetadataSchemaRegistry(ServerVersion.V_26_3);
         ActionCatalogLoader.LoadedCatalog catalog = ActionCatalogLoader.loadClasspathOnly(
             PluginConfig.createConfigManager(),
             CLASSPATH_RESOURCES,
@@ -116,7 +116,7 @@ class ActionScriptEngineTest {
 
     @Test
     void specializationStripsDisabledEffectsAndNonApplicableMetadata() {
-        MetadataSchemaRegistry schema = new MetadataSchemaRegistry(ServerVersion.V_1_21_4);
+        MetadataSchemaRegistry schema = new MetadataSchemaRegistry(ServerVersion.V_26_3);
         ConfigManager cm = PluginConfig.createConfigManager();
         ConfigDiagnostics diag = new ConfigDiagnostics();
         var sec = cm.parseSection(
@@ -158,7 +158,7 @@ class ActionScriptEngineTest {
 
     @Test
     void scriptInheritanceAndEnabledToggleWorkAsExpected() {
-        MetadataSchemaRegistry schema = new MetadataSchemaRegistry(ServerVersion.V_1_21_4);
+        MetadataSchemaRegistry schema = new MetadataSchemaRegistry(ServerVersion.V_26_3);
         ConfigManager cm = PluginConfig.createConfigManager();
         ConfigDiagnostics diag = new ConfigDiagnostics();
         var root = cm.parseSection(
@@ -210,7 +210,7 @@ class ActionScriptEngineTest {
 
     @Test
     void weightedRandomActionPoolAndEntityBindingRespectWeights() {
-        MetadataSchemaRegistry schema = new MetadataSchemaRegistry(ServerVersion.V_1_21_4);
+        MetadataSchemaRegistry schema = new MetadataSchemaRegistry(ServerVersion.V_26_3);
         ActionRegistryImpl registry = ActionRegistryImpl.loadClasspathDefaults(schema);
 
         CompiledActionPool pool = CompiledActionPool.parse(List.of("petted:1", "celebrate:9", "missing_id:10"));

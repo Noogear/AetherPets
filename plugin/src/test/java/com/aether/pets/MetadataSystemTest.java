@@ -29,7 +29,7 @@ class MetadataSystemTest {
 
     @Test
     void dirtyTrackingDrainsOnlyChangedEntries() {
-        MetadataContainer container = new MetadataContainer(new MetadataSchemaRegistry(ServerVersion.V_1_21_4));
+        MetadataContainer container = new MetadataContainer(new MetadataSchemaRegistry(ServerVersion.V_26_3));
         container.setSilent(true);
         container.setNoGravity(true);
 
@@ -48,7 +48,7 @@ class MetadataSystemTest {
 
     @Test
     void overlayRollbackRestoresOriginalValues() {
-        MetadataContainer container = new MetadataContainer(new MetadataSchemaRegistry(ServerVersion.V_1_21_4));
+        MetadataContainer container = new MetadataContainer(new MetadataSchemaRegistry(ServerVersion.V_26_3));
         container.setPose(EntityPose.STANDING);
         container.drainDirty();
 
@@ -67,14 +67,10 @@ class MetadataSystemTest {
     }
 
     @Test
-    void playerSkinIndexAdaptsAcrossVersions() {
-        MetadataSchemaRegistry v1214 = new MetadataSchemaRegistry(ServerVersion.V_1_21_4);
-        MetadataSchemaRegistry v1219 = new MetadataSchemaRegistry(ServerVersion.V_1_21_9);
-
-        assertEquals(17, v1214.playerSkinPartsIndex());
-        assertEquals(16, v1219.playerSkinPartsIndex());
-        assertEquals(18, v1214.playerMainHandIndex());
-        assertEquals(15, v1219.playerMainHandIndex());
+    void playerSkinAndMainHandUseAvatarIndices() {
+        var schema = new MetadataSchemaRegistry(ServerVersion.V_26_3);
+        assertEquals(16, schema.playerSkinPartsIndex());
+        assertEquals(15, schema.playerMainHandIndex());
     }
 
     @Test
@@ -83,7 +79,7 @@ class MetadataSystemTest {
             100,
             UUID.randomUUID(),
             EntityTypes.ALLAY,
-            new MetadataSchemaRegistry(ServerVersion.V_1_21_4)
+            new MetadataSchemaRegistry(ServerVersion.V_26_3)
         );
         ItemStack baseSword = ItemStack.builder().type(ItemTypes.DIAMOND_SWORD).build();
         ItemStack berrySnack = ItemStack.builder().type(ItemTypes.SWEET_BERRIES).build();

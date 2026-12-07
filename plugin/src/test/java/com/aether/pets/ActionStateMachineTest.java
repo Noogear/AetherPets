@@ -52,7 +52,7 @@ class ActionStateMachineTest {
         StubPet pet = new StubPet(resetCalled, new MobAppearance(
             "mob", EntityTypes.ALLAY, 1.0, 0.36, true, List.of(), Map.of()
         ));
-        MetadataSchemaRegistry schema = new MetadataSchemaRegistry(ServerVersion.V_1_21_4);
+        MetadataSchemaRegistry schema = new MetadataSchemaRegistry(ServerVersion.V_26_3);
         VirtualEntityGroup group = new VirtualEntityGroup(
             new EntityIdAllocator(),
             schema,
@@ -110,7 +110,7 @@ class ActionStateMachineTest {
 
     @Test
     void speciesRoutingArmadilloTimelineAndDisplayDecimation() {
-        MetadataSchemaRegistry schema = new MetadataSchemaRegistry(ServerVersion.V_1_21_4);
+        MetadataSchemaRegistry schema = new MetadataSchemaRegistry(ServerVersion.V_26_3);
         ActionRegistryImpl registry = ActionRegistryImpl.loadClasspathDefaults(schema);
 
         assertTrue(Set.of("allay_dance", "celebrate").contains(registry.createForEntity("special", EntityTypes.ALLAY).orElseThrow().id()));

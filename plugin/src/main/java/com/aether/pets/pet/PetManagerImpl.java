@@ -19,7 +19,6 @@ import com.aether.pets.api.pet.PetDefinition;
 import com.aether.pets.api.pet.PetManager;
 import com.aether.pets.api.pet.UserPetData;
 import com.aether.pets.appearance.AppearanceRegistryImpl;
-import com.aether.pets.runtime.AetherPetsRuntime;
 import com.aether.pets.config.PluginConfig;
 import com.aether.pets.runtime.AetherPetsRuntime;
 import com.github.retrooper.packetevents.protocol.entity.type.EntityType;
@@ -37,6 +36,7 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ThreadLocalRandom;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
 
 /**
  * Central single-pet lifecycle manager handling user cache, dirty auto-save scheduling
@@ -86,18 +86,17 @@ public final class PetManagerImpl implements PetManager {
         if (!dirtyBatcher.isDirty()) {
             return CompletableFuture.completedFuture(0);
         }
-        List<CompletableFuture<Void>> futures = new ArrayList<>();
+        AtomicReference<CompletableFuture<Integer>> resultRef = new AtomicReference<>(
+            CompletableFuture.completedFuture(0)
+        );
         dirtyBatcher.flushAll(batch -> {
-            for (UserPetData data : batch.values()) {
-                futures.add(runtime.userStorage().save(data));
+            int count = batch.size();
+            if (count > 0) {
+                resultRef.set(runtime.userStorage().saveBatch(batch.values())
+                    .thenApply(ignored -> count));
             }
         });
-        if (futures.isEmpty()) {
-            return CompletableFuture.completedFuture(0);
-        }
-        int count = futures.size();
-        return CompletableFuture.allOf(futures.toArray(CompletableFuture[]::new))
-            .thenApply(ignored -> count);
+        return resultRef.get();
     }
 
     public CompletableFuture<UserPetData> loadUser(Player player) {
@@ -277,7 +276,7 @@ public final class PetManagerImpl implements PetManager {
                 );
 
                 activePets.put(owner.getUniqueId(), pet);
-                pet.start(owner, () -> activePets.remove(owner.getUniqueId(), pet));
+                pet.start(owner);
                 future.complete(null);
             } catch (Throwable t) {
                 future.completeExceptionally(t);
@@ -561,7 +560,7 @@ public final class PetManagerImpl implements PetManager {
                 UserPetData tempData = new UserPetData(owner.getUniqueId(), owner.getName(), previewDef.id(), true, null, false, false);
                 ActivePetImpl pet = new ActivePetImpl(runtime, owner, previewDef, appearance, tempData);
                 activePets.put(owner.getUniqueId(), pet);
-                pet.start(owner, () -> activePets.remove(owner.getUniqueId(), pet));
+                pet.start(owner);
 
                 String targetAction = (actionOrAll == null || actionOrAll.isBlank()) ? "special" : actionOrAll;
                 if (targetAction.equalsIgnoreCase("all")) {

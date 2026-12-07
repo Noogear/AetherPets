@@ -1,9 +1,21 @@
-############################################################
-#                 装饰性 / 假人 / 展示实体宠物                #
-#       包含盔甲架装扮、玩家镜像皮肤与 ItemDisplay 浮晶        #
-############################################################
+################################################################
+#                装饰性 / 假人 / 悬浮物品展示宠物                #
+#       包含盔甲架装扮、玩家镜像皮肤与悬浮物品展示宠物示例        #
+#       修改或新增模板后执行 /apets reload 即可热重载生效         #
+################################################################
 
 pets:
+  # --------------------------------------------------------------
+  # 1. 盔甲架装扮宠物（type: armor_stand）
+  #    appearance 常用选项：
+  #    - visible: true/false（是否显示盔甲架木质本体）
+  #    - small: true/false（小型盔甲架，默认 true）
+  #    - arms: true/false（是否显示双臂，默认 true）
+  #    - marker: true/false（是否无碰撞体积，未填时随全局交互模式自动决定）
+  #    - equipment 支持槽位：head / chest / legs / feet / mainHand / offHand
+  #      皮革防具可用 color: 'RRGGBB' 指定十六进制颜色，
+  #      PLAYER_HEAD 可用 texture 填写 Base64 皮肤纹理
+  # --------------------------------------------------------------
   alex:
     display-name: '<green>迷你艾利克斯</green>'
     permission: 'aetherpets.pet.alex'
@@ -37,6 +49,14 @@ pets:
         - idle_look_around
         - idle_curious_look
 
+  # --------------------------------------------------------------
+  # 2. 玩家分身宠物（type: player）
+  #    - appearance.skin 支持：
+  #      * mirror：实时镜像宠物主人的当前皮肤
+  #      * 正版玩家名：自动拉取对应玩家皮肤
+  #      * 皮肤图片 URL 或 Base64 纹理（可配合 skin-signature）
+  #    - menu-item.texture: mirror 会在菜单中同步显示玩家自己的头像
+  # --------------------------------------------------------------
   mini_me:
     display-name: '<light_purple>镜像分身</light_purple>'
     permission: 'aetherpets.pet.mini_me'
@@ -55,6 +75,17 @@ pets:
         - idle_orbit
         - idle_figure_eight
 
+  # --------------------------------------------------------------
+  # 3. 悬浮物品展示宠物（type: item_display）
+  #    注意：item_display 会直接复用下方 menu-item 作为 3D 悬浮物品模型！
+  #    - 可在 menu-item 中配置 custom-model-data 或 item-model 实现自定义模型宠物
+  #    - 可选 appearance.properties.billboard 控制朝向：
+  #      0 = 固定朝向（默认）、1 = 垂直面朝玩家、2 = 水平面朝玩家、3 = 始终正对玩家
+  #    - 可选 appearance.item-display-transform 覆盖全局摆放视角（如 FIXED / GROUND / HEAD）
+  #    - 可选 appearance.interpolation-duration 覆盖平滑过渡时长（0~40 tick）
+  #    提示：如需悬浮 3D 方块，可将 type 与 entity 设为 block_display，
+  #          并在 appearance.properties.block 填写方块状态（如 'minecraft:amethyst_block'）
+  # --------------------------------------------------------------
   floating_crystal:
     display-name: '<gradient:#67e8f9:#a855f7>以太浮晶</gradient>'
     permission: 'aetherpets.pet.floating_crystal'

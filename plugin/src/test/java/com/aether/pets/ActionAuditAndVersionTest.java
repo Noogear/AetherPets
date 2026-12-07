@@ -40,7 +40,7 @@ import java.util.*;
 import static org.junit.jupiter.api.Assertions.*;
 
 /**
- * Automated cross-version compatibility (1.21.4 -> 1.21.11+/26.x) and cross-archetype
+ * Automated Paper 26.3+ entity support, equipment slot routing, and cross-archetype
  * action reasonableness audit suite.
  */
 class ActionAuditAndVersionTest {
@@ -51,54 +51,47 @@ class ActionAuditAndVersionTest {
     }
 
     @Test
-    void versionCompatibilityGuardsProtectOlderServersAcross1214ToLatest() {
-        MetadataSchemaRegistry v1214 = new MetadataSchemaRegistry(ServerVersion.V_1_21_4);
-        MetadataSchemaRegistry v1216 = new MetadataSchemaRegistry(ServerVersion.V_1_21_6);
-        MetadataSchemaRegistry v1219 = new MetadataSchemaRegistry(ServerVersion.V_1_21_9);
-        MetadataSchemaRegistry v12111 = new MetadataSchemaRegistry(ServerVersion.V_1_21_11);
-        MetadataSchemaRegistry v261 = new MetadataSchemaRegistry(ServerVersion.V_26_1);
+    void serverVersion263SupportsAllModernEntitiesAndRejectsNull() {
+        MetadataSchemaRegistry v263 = new MetadataSchemaRegistry(ServerVersion.V_26_3);
+        assertEquals(ServerVersion.V_26_3, v263.serverVersion());
+        assertFalse(v263.isEntitySupported(null));
 
-        // 1.21.4 native entities
-        assertTrue(v1214.isEntitySupported(EntityTypes.ALLAY));
-        assertTrue(v1214.isEntitySupported(EntityTypes.CREAKING));
-
-        // 1.21.6 Happy Ghast
-        assertFalse(v1214.isEntitySupported(EntityTypes.HAPPY_GHAST));
-        assertTrue(v1216.isEntitySupported(EntityTypes.HAPPY_GHAST));
-        assertTrue(v261.isEntitySupported(EntityTypes.HAPPY_GHAST));
-
-        // 1.21.9 Copper Golem & Mannequin
-        assertFalse(v1214.isEntitySupported(EntityTypes.COPPER_GOLEM));
-        assertFalse(v1214.isEntitySupported(EntityTypes.MANNEQUIN));
-        assertTrue(v1219.isEntitySupported(EntityTypes.COPPER_GOLEM));
-        assertTrue(v1219.isEntitySupported(EntityTypes.MANNEQUIN));
-        assertTrue(v261.isEntitySupported(EntityTypes.MANNEQUIN));
-
-        // 1.21.11 Nautilus, Zombie Nautilus, Camel Husk, Parched
-        assertFalse(v1214.isEntitySupported(EntityTypes.NAUTILUS));
-        assertFalse(v1219.isEntitySupported(EntityTypes.NAUTILUS));
-        assertTrue(v12111.isEntitySupported(EntityTypes.NAUTILUS));
-        assertTrue(v12111.isEntitySupported(EntityTypes.ZOMBIE_NAUTILUS));
-        assertTrue(v12111.isEntitySupported(EntityTypes.CAMEL_HUSK));
-        assertTrue(v12111.isEntitySupported(EntityTypes.PARCHED));
-        assertTrue(v261.isEntitySupported(EntityTypes.NAUTILUS));
+        for (EntityType entity : List.of(
+            EntityTypes.ALLAY,
+            EntityTypes.CREAKING,
+            EntityTypes.HAPPY_GHAST,
+            EntityTypes.COPPER_GOLEM,
+            EntityTypes.MANNEQUIN,
+            EntityTypes.NAUTILUS,
+            EntityTypes.ZOMBIE_NAUTILUS,
+            EntityTypes.CAMEL_HUSK,
+            EntityTypes.PARCHED
+        )) {
+            assertTrue(v263.isEntitySupported(entity), "Expected Paper 26.3 to support " + entity.getName());
+        }
     }
 
     @Test
     void modernEntityCapabilitiesAndAppearanceRoutingWorkForAllTypes() {
         assertEquals(Optional.of(EquipmentSlot.HELMET),
-            EntityCapabilities.resolveTargetSlot(EntityTypes.MANNEQUIN, Material.DIAMOND_HELMET));
+            EntityCapabilities.resolveEquipmentSlot(EntityTypes.MANNEQUIN, org.bukkit.inventory.EquipmentSlot.HEAD, false));
         assertEquals(Optional.of(EquipmentSlot.MAIN_HAND),
-            EntityCapabilities.resolveTargetSlot(EntityTypes.PARCHED, Material.BOW));
+            EntityCapabilities.resolveEquipmentSlot(EntityTypes.PARCHED, null, false));
         assertEquals(Optional.of(EquipmentSlot.MAIN_HAND),
-            EntityCapabilities.resolveTargetSlot(EntityTypes.COPPER_GOLEM, Material.COPPER_INGOT));
+            EntityCapabilities.resolveEquipmentSlot(EntityTypes.COPPER_GOLEM, null, false));
 
-        // 1.21.6 harness & 1.21.11 nautilus armor check by name if Paper Material has or lacks enum on 1.21.4
-        Material harness = Material.matchMaterial("WHITE_HARNESS");
-        if (harness != null) {
-            assertEquals(Optional.of(EquipmentSlot.BODY),
-                EntityCapabilities.resolveTargetSlot(EntityTypes.HAPPY_GHAST, harness));
-        }
+        assertEquals(Optional.of(EquipmentSlot.BODY),
+            EntityCapabilities.resolveEquipmentSlot(EntityTypes.HAPPY_GHAST, org.bukkit.inventory.EquipmentSlot.BODY, false));
+        assertEquals(Optional.of(EquipmentSlot.SADDLE),
+            EntityCapabilities.resolveEquipmentSlot(EntityTypes.HORSE, org.bukkit.inventory.EquipmentSlot.SADDLE, false));
+        assertEquals(Optional.of(EquipmentSlot.SADDLE),
+            EntityCapabilities.resolveEquipmentSlot(EntityTypes.NAUTILUS, org.bukkit.inventory.EquipmentSlot.SADDLE, false));
+        assertEquals(Optional.of(EquipmentSlot.SADDLE),
+            EntityCapabilities.resolveEquipmentSlot(EntityTypes.HAPPY_GHAST, org.bukkit.inventory.EquipmentSlot.SADDLE, false));
+        assertTrue(
+            EntityCapabilities.resolveEquipmentSlot(EntityTypes.BEE, org.bukkit.inventory.EquipmentSlot.SADDLE, false).isEmpty()
+        );
+        assertEquals(EquipmentSlot.SADDLE, AppearanceRegistryImpl.parseSlot("saddle"));
 
         AppearanceRegistryImpl registry = new AppearanceRegistryImpl(new EyeHeightRegistry());
         PetAppearance blockApp = registry.resolve(new AppearanceRegistry.AppearanceSpec(
@@ -118,7 +111,7 @@ class ActionAuditAndVersionTest {
 
     @Test
     void everyActionExecutesSafelyAcrossAllArchetypesWithoutIllegalMetadata() {
-        MetadataSchemaRegistry schema = new MetadataSchemaRegistry(ServerVersion.V_26_1);
+        MetadataSchemaRegistry schema = new MetadataSchemaRegistry(ServerVersion.V_26_3);
         ActionRegistryImpl actions = ActionRegistryImpl.loadClasspathDefaults(schema);
 
         List<String> allIds = new ArrayList<>(actions.getIds());
@@ -194,7 +187,7 @@ class ActionAuditAndVersionTest {
 
     @Test
     void auditedSpeciesReasonablenessFixesHold() {
-        MetadataSchemaRegistry schema = new MetadataSchemaRegistry(ServerVersion.V_1_21_11);
+        MetadataSchemaRegistry schema = new MetadataSchemaRegistry(ServerVersion.V_26_3);
         ActionRegistryImpl actions = ActionRegistryImpl.loadClasspathDefaults(schema);
         AppearanceRegistryImpl appearances = new AppearanceRegistryImpl(new EyeHeightRegistry());
 

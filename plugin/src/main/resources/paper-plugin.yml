@@ -1,14 +1,15 @@
 name: AetherPets
 version: '${version}'
 main: com.aether.pets.AetherPetsPlugin
-api-version: '1.21.4'
+api-version: '26.3'
 folia-supported: true
 authors:
   - AetherPets
-description: 适配 Paper & Folia 1.21.4+ 的纯 PacketEvents 高性能浮空宠物插件
+description: 适配 Paper & Folia 26.3+ 的高性能浮空宠物插件
 
 dependencies:
   server:
+    AetherLib: {load: BEFORE, required: true, join-classpath: true}
     packetevents:
       load: BEFORE
       required: true
@@ -35,6 +36,9 @@ dependencies:
       join-classpath: true
 
 permissions:
+  aetherpets.pet.zombie_baby:
+    description: 解锁小僵尸宠物
+    default: true
   aetherpets.use:
     description: 允许使用 /aetherpets 菜单与基础宠物功能
     default: true
@@ -76,7 +80,7 @@ permissions:
     description: 热重载 AetherPets 配置与宠物模板
     default: op
   aetherpets.save:
-    description: 手动触发脏数据异步保存
+    description: 手动保存待写入的玩家宠物数据
     default: op
   aetherpets.debug:
     description: 查看 AetherPets 运行与性能调试信息

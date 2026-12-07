@@ -2,15 +2,18 @@ package com.aether.pets.hook;
 
 import com.aether.pets.api.pet.PetDefinition;
 import com.aether.pets.config.MainConfig;
+import com.github.benmanes.caffeine.cache.Cache;
+import com.github.benmanes.caffeine.cache.Caffeine;
+import com.github.benmanes.caffeine.cache.Expiry;
 import org.bukkit.command.CommandSender;
 import org.bukkit.entity.Player;
 import org.jetbrains.annotations.Nullable;
 
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.List;
 import java.util.UUID;
-import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Predicate;
 import java.util.function.Supplier;
 
@@ -20,11 +23,18 @@ import java.util.function.Supplier;
  */
 public final class PermissionService {
 
+    private static final long MAX_CACHE_ENTRIES = 4_096L;
+
     private final Supplier<MainConfig.PermissionSettings> settingsSupplier;
-    private final ConcurrentHashMap<UUID, CachedUnlockedPets> unlockedCache = new ConcurrentHashMap<>();
+    private final Cache<UUID, CachedUnlockedPets> unlockedCache;
 
     public PermissionService(Supplier<MainConfig.PermissionSettings> settingsSupplier) {
         this.settingsSupplier = settingsSupplier;
+        this.unlockedCache = Caffeine.newBuilder()
+            .maximumSize(MAX_CACHE_ENTRIES)
+            .expireAfter(Expiry.<UUID, CachedUnlockedPets>writing((_, _) ->
+                Duration.ofMillis(Math.max(0L, settingsSupplier.get().cacheTtlMs()))))
+            .build();
     }
 
     public String backendDescription() {
@@ -70,22 +80,18 @@ public final class PermissionService {
         long catalogRevision
     ) {
         MainConfig.PermissionSettings settings = settingsSupplier.get();
-        if (!settings.cacheUnlockedPets()) {
+        if (!settings.cacheUnlockedPets() || settings.cacheTtlMs() <= 0L) {
             return evaluateUnlocked(player, allDefinitions, serverSupportFilter);
         }
 
         UUID uuid = player.getUniqueId();
-        long nowMs = System.currentTimeMillis();
-        long ttlMs = settings.cacheTtlMs();
-
-        CachedUnlockedPets cached = unlockedCache.get(uuid);
-        if (cached != null && cached.revision == catalogRevision
-            && ttlMs > 0L && (nowMs - cached.populatedAtMs) < ttlMs) {
-            return cached.definitions;
+        CachedUnlockedPets cached = unlockedCache.getIfPresent(uuid);
+        if (cached != null && cached.revision() == catalogRevision) {
+            return cached.definitions();
         }
 
         List<PetDefinition> computed = evaluateUnlocked(player, allDefinitions, serverSupportFilter);
-        unlockedCache.put(uuid, new CachedUnlockedPets(computed, catalogRevision, nowMs));
+        unlockedCache.put(uuid, new CachedUnlockedPets(computed, catalogRevision));
         return computed;
     }
 
@@ -108,18 +114,19 @@ public final class PermissionService {
 
     public void invalidate(@Nullable UUID uuid) {
         if (uuid != null) {
-            unlockedCache.remove(uuid);
+            unlockedCache.invalidate(uuid);
         }
     }
 
     public void invalidateAll() {
-        unlockedCache.clear();
+        unlockedCache.invalidateAll();
     }
 
     public void close() {
-        unlockedCache.clear();
+        unlockedCache.invalidateAll();
+        unlockedCache.cleanUp();
     }
 
-    private record CachedUnlockedPets(List<PetDefinition> definitions, long revision, long populatedAtMs) {
+    private record CachedUnlockedPets(List<PetDefinition> definitions, long revision) {
     }
 }

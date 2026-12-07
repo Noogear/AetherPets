@@ -64,7 +64,7 @@ public final class PluginConfig {
     private volatile ActionCatalogLoader.LoadedCatalog actionCatalog;
 
     public PluginConfig(ConfigManager configManager, Plugin plugin) {
-        this(configManager, plugin, new MetadataSchemaRegistry(ServerVersion.V_1_21_4));
+        this(configManager, plugin, new MetadataSchemaRegistry(ServerVersion.V_26_3));
     }
 
     public PluginConfig(ConfigManager configManager, Plugin plugin, MetadataSchemaRegistry schemaRegistry) {
@@ -107,7 +107,7 @@ public final class PluginConfig {
             configManager,
             dataDirectory,
             resourceProvider,
-            new MetadataSchemaRegistry(ServerVersion.V_1_21_4),
+            new MetadataSchemaRegistry(ServerVersion.V_26_3),
             null,
             diagnosticConsumer,
             infoSink
@@ -184,7 +184,8 @@ public final class PluginConfig {
             .format(YamlFormat.create())
             .codecs(AetherPetsCodecs::registerDefaults)
             .syncMode(SyncMode.PATCH_MISSING)
-            .unknownKeys(UnknownKeyPolicy.WARN)
+            .unknownKeys(UnknownKeyPolicy.ERROR)
+            .strictMode(true)
             .interpolation(InterpolationMode.ENV_AND_SYS)
             .build();
     }

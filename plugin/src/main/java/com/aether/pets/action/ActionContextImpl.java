@@ -403,7 +403,7 @@ public final class ActionContextImpl implements ActionContext {
         MetadataContainer meta = entityGroup.primary().metadata();
         meta.beginOverlay();
         try {
-            meta.setDisplayInterpolationDuration(interpolationDuration);
+            meta.setDisplayInterpolation(0, interpolationDuration, 0);
             meta.setDisplayScale(scaleX, scaleY, scaleZ);
             meta.setDisplayLeftRotation(rotX, rotY, rotZ, rotW);
         } finally {

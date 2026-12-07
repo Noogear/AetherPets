@@ -1,15 +1,23 @@
-# AetherPets 简体中文语言配置（两级模块分节，支持 MiniMessage 与 <key> 占位符）
+# ==============================================================================
+# AetherPets 简体中文语言配置
+# 支持 MiniMessage 颜色与渐变格式，修改后执行 /apets reload 热重载生效
+# 占位符说明：
+#   - <key> 用于聊天消息、命令提示与预览提示（例如 <pet>、<world>）
+#   - {key} 用于菜单界面（UI）、工具提示与配置诊断信息（例如 {pet.name}、{action}）
+# ==============================================================================
 prefix: '<gradient:#38bdf8:#c084fc>AetherPets</gradient> <dark_gray>»</dark_gray> '
 
+# ---- 通用提示 ----
 common:
   no-permission: '<red>你没有权限执行此操作。'
   player-only: '<red>该命令仅限玩家在游戏内执行。'
   invalid-player: '<red>找不到在线玩家 <white><player></white>。'
   reload-success: '<green>配置、语言与宠物模板已 <aqua>重载完成</aqua>（共 <yellow><count></yellow> 个宠物）。'
   reload-partial-failure: '<yellow>部分配置存在错误，已自动回滚保留先前有效快照。'
-  save-started: '<gray>正在将待保存玩家宠物数据 <aqua>异步写入</aqua> 存储...'
+  save-started: '<gray>正在后台保存玩家宠物数据...'
   save-finished: '<green>保存完成，本次共提交 <yellow><count></yellow> 条变更数据。'
 
+# ---- 宠物管理与互动提示 ----
 pet:
   not-found: '<red>未找到名为 <white><pet></white> 的宠物模板。'
   no-permission: '<red>你尚未解锁宠物 <white><pet></white>。'
@@ -28,13 +36,14 @@ pet:
   random-enabled: '<aqua>复活随机切换宠物已 <green>开启</green>。'
   random-disabled: '<gray>复活随机切换宠物已 <yellow>关闭</yellow>。'
   no-active: '<red>你当前没有正在激活的宠物。'
-  prompt-rename: '<aqua>请在聊天栏输入新的宠物昵称（输入 <white>cancel</white> 取消）：'
+  prompt-rename: '<aqua>请输入新的宠物昵称（留空或点击取消以放弃）：'
   rename-cancelled: '<gray>已取消宠物昵称修改。'
   equipped: '<green>已为宠物装备 <aqua><item></aqua>（槽位 <white><slot></white>）。'
   equip-cleared: '<yellow>已卸下宠物的全部自定义穿戴装备。'
   equip-unsupported: '<red>当前宠物模型不支持穿戴此物品。'
   equip-blocked: '<red>服务器禁止将此物品穿戴到宠物身上。'
 
+# ---- 宠物装备槽位名称 ----
 equipment:
   slot:
     main-hand: '主手'
@@ -44,12 +53,15 @@ equipment:
     leggings: '护腿'
     boots: '靴子'
     body: '身体/鞍具'
+    saddle: '鞍具'
 
+# ---- 临时动作预览 ----
 preview:
   nametag: '<aqua>[预览] <entity></aqua>'
   nametag-baby: '<aqua>[预览] baby <entity></aqua>'
   showcase-actionbar: '<aqua>[预览动作 <current>/<total>] <action></aqua>'
 
+# ---- 动作命令与列表 ----
 action:
   started: '<green>已触发宠物动作 <aqua><action></aqua>。'
   blocked: '<yellow>动作 <aqua><action></aqua> 被更高优先级的动作阻止。'
@@ -70,18 +82,20 @@ action:
   list-tooltip-special: '招牌专属动作 (special)'
   list-tooltip-click-play: '点击试播动作 {action}'
   list-tooltip-reaction: '点击试播联动动作 {action}'
-  list-tooltip-route: '多态路由至 -> {target}'
+  list-tooltip-route: '按物种自动切换至 -> {target}'
 
+# ---- 宠物模板列表 ----
 list:
   header: '<dark_gray>────── <gradient:#38bdf8:#c084fc>已加载宠物模板 (<count>)</gradient> <dark_gray>──────'
   entry: '<gray>- <aqua><id></aqua> <dark_gray>(<white><entity></white>) <gray>→ <display>'
 
+# ---- 宠物模板详情 ----
 info:
   header: '<dark_gray>────── <gradient:#38bdf8:#c084fc>宠物模板详情: <id></gradient> <dark_gray>──────'
   line: '<gray><key>: <white><value>'
   footer: '<dark_gray>──────────────────────────────────'
   label-entity: '实体类型 (entity)'
-  label-type: '外观引擎 (type)'
+  label-type: '外观类型 (type)'
   label-archetype: '体态原型 (archetype)'
   label-special: '招牌动作 (special)'
   label-exclusive: '物种专属动作'
@@ -90,6 +104,7 @@ info:
   label-interact: '允许交互 (interact)'
   label-idle: '待机动作 (idle)'
 
+# ---- 管理员性能与运行诊断 ----
 debug:
   header: '<dark_gray>────── <gradient:#38bdf8:#c084fc>AetherPets 运行状态</gradient> <dark_gray>──────'
   summary: '<gray>活跃宠物: <aqua><active_pets></aqua> <dark_gray>| <gray>网格追踪玩家: <aqua><tracked_players></aqua> <dark_gray>| <gray>交互路由实体: <aqua><routed_entities></aqua> <dark_gray>| <gray>拓扑版本: <white><topology_version>'
@@ -101,6 +116,7 @@ debug:
   backend-bukkit-cached: 'Bukkit (TTL={ttl}ms 缓存)'
   backend-bukkit-direct: 'Bukkit (直连检查)'
 
+# ---- 开关与显示状态文案 ----
 status:
   enabled: '<green>已开启'
   disabled: '<red>已关闭'
@@ -108,6 +124,7 @@ status:
   hidden: '<gray>隐藏'
   none: '<gray>无'
 
+# ---- 宠物菜单与弹窗界面（使用 {key} 占位符） ----
 ui:
   pets:
     title: '<gradient:#38bdf8:#c084fc>AetherPets</gradient> <dark_gray>» <white>宠物仓库'
@@ -140,6 +157,7 @@ ui:
     submit: '<green>确认'
     cancel: '<red>取消'
 
+# ---- 生物体态分类名称 ----
 archetype:
   humanoid: '人形体态'
   armor-stand: '盔甲架人偶'
@@ -150,8 +168,9 @@ archetype:
   slime-like: '史莱姆体态'
   static-shell: '静态外壳'
   boss: '首领级生物'
-  display: '展示实体'
+  display: '悬浮展示'
 
+# ---- 配置文件加载诊断提示（使用 {key} 占位符） ----
 diagnostics:
   hint: '提示: '
   pet-missing-entity: '缺少必填的 appearance.entity 实体类型。'
@@ -171,7 +190,7 @@ diagnostics:
   action-invalid-limb: '动作 ''{id}'' 中的盔甲架骨骼 ''{limb}'' 无效。'
   action-keyframe-format: '动作 ''{id}'' 关键帧 ''{line}'' 期望格式为 ''tick x y z''。'
   action-keyframe-number: '动作 ''{id}'' 关键帧数字解析失败: {line}'
-  action-math-expr: '动作 ''{id}'' 数学表达式编译失败: {error}'
+  action-math-expr: '动作 ''{id}'' 数学公式解析失败: {error}'
   action-sound-missing-name: 'sound 指令缺少音效名: {line}'
   action-particle-missing-name: 'particle 指令缺少粒子名: {line}'
   action-unknown-pose: '动作 ''{id}'' 未知姿态: {value}'
@@ -184,6 +203,7 @@ diagnostics:
   action-unknown-sound: '动作 ''{id}'' 未知音效 ''{sound}''。'
   action-unknown-particle: '动作 ''{id}'' 未知粒子类型 ''{particle}''。'
 
+# ---- 命令帮助与子命令说明 ----
 command:
   desc:
     root: "打开宠物主菜单"
@@ -207,9 +227,9 @@ command:
     equip-clear: "清除宠物的装备"
     list: "列出所有已加载的宠物模板"
     info: "查看宠物模板详情"
-    save: "异步保存已变更的宠物数据"
+    save: "后台保存已变更的宠物数据"
     reload: "重载配置与宠物模板"
-    debug: "查看运行性能与分片诊断"
+    debug: "查看插件运行状态与性能诊断"
   help-header: "<gradient:#38bdf8:#c084fc><bold>═══ /<root> 命令帮助</bold></gradient> <gray>(<page>/<total_pages> · 共 <total> 条)</gray>"
   help-entry: " <btn_suggest:'/<root> <literal> ':'<gray>点击自动填充命令</gray>'><aqua>/<root> <usage></aqua></btn_suggest> <dark_gray>[<category>]</dark_gray> <gray><desc></gray>"
   help-empty: "<gray>当前没有可用的子命令。"

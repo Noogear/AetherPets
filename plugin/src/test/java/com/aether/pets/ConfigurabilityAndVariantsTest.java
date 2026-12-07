@@ -30,7 +30,7 @@ import com.aether.pets.navigation.OwnerTargetProvider;
 import com.aether.pets.navigation.ShoulderOffsetFormation;
 import com.aether.pets.packet.VirtualEntityGroup;
 import com.aether.pets.reaction.OwnerReactionController;
-import com.aether.pets.runtime.OwnerStateBuffer;
+import com.aether.pets.runtime.OwnerStateChannel;
 import com.github.retrooper.packetevents.manager.server.ServerVersion;
 import com.github.retrooper.packetevents.protocol.entity.data.EntityData;
 import com.github.retrooper.packetevents.protocol.entity.data.EntityDataTypes;
@@ -58,7 +58,7 @@ import static org.junit.jupiter.api.Assertions.*;
 
 /**
  * Verifies P0-P3 configurability extensions, priority preemption fixes, localized script
- * diagnostics, equip slot matching, and MC 1.21.4+ entity variant traits in {@code AetherPets}.
+ * diagnostics, equip slot matching, and MC 26.3+ entity variant traits in {@code AetherPets}.
  */
 class ConfigurabilityAndVariantsTest {
 
@@ -88,7 +88,7 @@ class ConfigurabilityAndVariantsTest {
         assertFalse(slowIdle.isStationary(), "5 stationary ticks must still be non-idle when idleDelayTicks=10");
 
         World mockWorld = createWorldProxy("world");
-        OwnerStateBuffer.OwnerState state = new OwnerStateBuffer.OwnerState();
+        OwnerStateChannel.OwnerState state = new OwnerStateChannel.OwnerState();
         state.world = mockWorld;
         state.worldId = mockWorld.getUID();
         state.eyeX = 10.0;
@@ -128,7 +128,7 @@ class ConfigurabilityAndVariantsTest {
 
     @Test
     void reactionPriorityPreemptionAndSustainedCooldownsAreEnforced() {
-        MetadataSchemaRegistry schema = new MetadataSchemaRegistry(ServerVersion.V_1_21_4);
+        MetadataSchemaRegistry schema = new MetadataSchemaRegistry(ServerVersion.V_26_3);
         ActionRegistryImpl registry = ActionRegistryImpl.loadClasspathDefaults(schema);
         VirtualEntityGroup wolfGroup = new VirtualEntityGroup(
             new EntityIdAllocator(), schema, new PacketDispatcher(), EntityTypes.WOLF
@@ -169,18 +169,18 @@ class ConfigurabilityAndVariantsTest {
         );
 
         OwnerReactionController controller = new OwnerReactionController(registry, fsm, EntityTypes.WOLF);
-        OwnerStateBuffer.OwnerState state = new OwnerStateBuffer.OwnerState();
+        OwnerStateChannel.OwnerState state = new OwnerStateChannel.OwnerState();
         state.alive = true;
 
         // Play priority-15 EMOTE: low-priority (5) attack impulse must NOT preempt,
         // while high-priority (25) hurt impulse MUST preempt it.
         PetAction midEmote = blockingEmote("mid_emote", 15);
         assertTrue(fsm.play(midEmote));
-        controller.tick(state, OwnerStateBuffer.PULSE_ATTACK, cfg);
+        controller.tick(state, OwnerStateChannel.PULSE_ATTACK, cfg);
         assertEquals("mid_emote", fsm.getCurrentAction().map(PetAction::id).orElse(null),
             "Lower priority impulse (5) must not interrupt active priority-15 action");
 
-        controller.tick(state, OwnerStateBuffer.PULSE_HURT, cfg);
+        controller.tick(state, OwnerStateChannel.PULSE_HURT, cfg);
         assertEquals("react_alarm", fsm.getCurrentAction().map(PetAction::id).orElse(null),
             "Higher priority impulse (25) must preempt active priority-15 action");
 
@@ -191,7 +191,7 @@ class ConfigurabilityAndVariantsTest {
         }
 
         // Test sustained rule cooldown-ticks=8 on sneak
-        state.stateFlags = OwnerStateBuffer.FLAG_SNEAKING;
+        state.stateFlags = OwnerStateChannel.FLAG_SNEAKING;
         controller.tick(state, 0, cfg); // holdTicks=1 (<2)
         controller.tick(state, 0, cfg); // holdTicks=2 -> fires react_rest & sets cooldown=8
         assertEquals("react_rest", fsm.getCurrentAction().map(PetAction::id).orElse(null));
@@ -199,7 +199,7 @@ class ConfigurabilityAndVariantsTest {
         // Release sneak and immediately re-sneak while cooldownTicks=8 is active
         state.stateFlags = 0;
         controller.tick(state, 0, cfg);
-        state.stateFlags = OwnerStateBuffer.FLAG_SNEAKING;
+        state.stateFlags = OwnerStateChannel.FLAG_SNEAKING;
         controller.tick(state, 0, cfg);
         controller.tick(state, 0, cfg);
         assertTrue(fsm.getCurrentAction().isEmpty(),
@@ -208,7 +208,7 @@ class ConfigurabilityAndVariantsTest {
 
     @Test
     void displayAppearanceAndArmorStandPresetsAreConfigurable() {
-        MetadataSchemaRegistry schema = new MetadataSchemaRegistry(ServerVersion.V_1_21_4);
+        MetadataSchemaRegistry schema = new MetadataSchemaRegistry(ServerVersion.V_26_3);
         MainConfig.ArmorStandPosePreset customStand = new MainConfig.ArmorStandPosePreset(
             new Vec3(12, 5, -3),
             new Vec3(1, 2, 3),
@@ -282,7 +282,7 @@ class ConfigurabilityAndVariantsTest {
 
     @Test
     void variantAndColorTraitsApplyProtocolMetadata() {
-        MetadataSchemaRegistry schema = new MetadataSchemaRegistry(ServerVersion.V_1_21_4);
+        MetadataSchemaRegistry schema = new MetadataSchemaRegistry(ServerVersion.V_26_3);
         AppearanceRegistryImpl registry = new AppearanceRegistryImpl(new EyeHeightRegistry());
 
         PetAppearance wolf = registry.resolve(spec("wolf", "mob", Map.of(
@@ -364,30 +364,15 @@ class ConfigurabilityAndVariantsTest {
 
     @Test
     void equipSlotCustomHatWorldFilterAndLocalizedScriptDiagnosticsWork(@TempDir Path tempDir) throws Exception {
-        // Custom-hat slot routing on humanoid pets when allowCustomHats=true
-        ItemMeta cmdMeta = (ItemMeta) Proxy.newProxyInstance(
-            ItemMeta.class.getClassLoader(),
-            new Class<?>[]{ItemMeta.class},
-            (proxy, method, args) -> switch (method.getName()) {
-                case "hasCustomModelData" -> true;
-                case "hasItemModel", "hasEquippable" -> false;
-                default -> null;
-            }
-        );
-        ItemStack customHatItem = new ItemStack() {
-            @Override public Material getType() { return Material.PAPER; }
-            @Override public boolean hasItemMeta() { return true; }
-            @Override public ItemMeta getItemMeta() { return cmdMeta; }
-        };
         assertEquals(Optional.of(EquipmentSlot.HELMET),
-            EntityCapabilities.resolveTargetSlot(EntityTypes.PLAYER, customHatItem, true));
+            EntityCapabilities.resolveEquipmentSlot(EntityTypes.PLAYER, null, true));
         assertEquals(Optional.of(EquipmentSlot.MAIN_HAND),
-            EntityCapabilities.resolveTargetSlot(EntityTypes.PLAYER, customHatItem, false));
+            EntityCapabilities.resolveEquipmentSlot(EntityTypes.PLAYER, null, false));
 
         // EquipFilterSettings whitelist/blacklist with ItemStack + world whitelist
         MainConfig.EquipFilterSettings whitelistFilter = new MainConfig.EquipFilterSettings(
             MainConfig.FilterMode.WHITE_LIST,
-            List.of("PAPER@0", "CARVED_PUMPKIN"),
+            com.aether.item.CompiledItemMatcher.compile(List.of("PAPER@0", "CARVED_PUMPKIN")),
             false, false, false, "SHEARS", true
         );
         assertTrue(whitelistFilter.isMaterialAllowed(Material.CARVED_PUMPKIN));
@@ -420,7 +405,7 @@ class ConfigurabilityAndVariantsTest {
             Files.writeString(root.resolve("actions/custom.yml"), customScript);
         }
 
-        MetadataSchemaRegistry schema = new MetadataSchemaRegistry(ServerVersion.V_1_21_4);
+        MetadataSchemaRegistry schema = new MetadataSchemaRegistry(ServerVersion.V_26_3);
         ActionCatalogLoader.LoadedCatalog zhCat = ActionCatalogLoader.loadFromDirectory(cm, zhDir, CLASSPATH_RESOURCES, schema, zh);
         ActionCatalogLoader.LoadedCatalog enCat = ActionCatalogLoader.loadFromDirectory(cm, enDir, CLASSPATH_RESOURCES, schema, en);
 

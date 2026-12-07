@@ -5,6 +5,7 @@ import com.aether.database.DatabaseConfig;
 import com.aether.database.SchemaMigration;
 import com.aether.database.SchemaMigrator;
 import com.aether.pets.api.pet.UserPetData;
+import org.jetbrains.annotations.Nullable;
 
 import java.io.File;
 import java.sql.Connection;
@@ -13,6 +14,8 @@ import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Statement;
 import java.sql.Types;
+import java.util.ArrayList;
+import java.util.Collection;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -20,11 +23,14 @@ import java.util.Objects;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.Executor;
+import java.util.stream.Gatherers;
 
 /**
  * Asynchronous SQL persistence backed by {@link AetherDatabase}.
  */
 public final class SqlUserStorage implements UserStorage {
+
+    private static final int BATCH_CHUNK_SIZE = 256;
 
     private final AetherDatabase database;
     private final String tableName;
@@ -59,21 +65,6 @@ public final class SqlUserStorage implements UserStorage {
                                 st.execute(createTableSql());
                             }
                         }
-                    },
-                    new SchemaMigration() {
-                        @Override
-                        public int version() {
-                            return 2;
-                        }
-
-                        @Override
-                        public void apply(Connection conn, com.aether.database.SqlDialect dialect, String prefix) throws SQLException {
-                            if (!SchemaMigrator.columnExists(conn, tableName, "custom_equipment")) {
-                                try (Statement st = conn.createStatement()) {
-                                    st.execute("ALTER TABLE " + tableName + " ADD COLUMN custom_equipment TEXT NULL");
-                                }
-                            }
-                        }
                     }
                 ));
             } catch (SQLException ex) {
@@ -101,24 +92,47 @@ public final class SqlUserStorage implements UserStorage {
 
     @Override
     public CompletableFuture<Void> save(UserPetData data) {
-        final String sql = database.dialect().upsertSql(
+        final String sql = upsertSql();
+        final RowSnapshot snapshot = RowSnapshot.from(data);
+        return database.executeAsync(ioExecutor, conn -> executeSave(conn, sql, snapshot));
+    }
+
+    @Override
+    public CompletableFuture<Void> saveBatch(Collection<UserPetData> batch) {
+        if (batch == null || batch.isEmpty()) {
+            return CompletableFuture.completedFuture(null);
+        }
+        List<RowSnapshot> snapshots = new ArrayList<>(batch.size());
+        for (UserPetData data : batch) {
+            if (data != null) {
+                snapshots.add(RowSnapshot.from(data));
+            }
+        }
+        if (snapshots.isEmpty()) {
+            return CompletableFuture.completedFuture(null);
+        }
+        final String sql = upsertSql();
+        List<List<RowSnapshot>> chunks = snapshots.stream()
+            .gather(Gatherers.windowFixed(BATCH_CHUNK_SIZE))
+            .toList();
+        if (chunks.size() == 1) {
+            List<RowSnapshot> chunk = chunks.getFirst();
+            return database.transactionAsync(ioExecutor, conn -> executeSaveChunk(conn, sql, chunk));
+        }
+        CompletableFuture<Void> chain = CompletableFuture.completedFuture(null);
+        for (List<RowSnapshot> chunk : chunks) {
+            chain = chain.thenCompose(ignored ->
+                database.transactionAsync(ioExecutor, conn -> executeSaveChunk(conn, sql, chunk)));
+        }
+        return chain;
+    }
+
+    private String upsertSql() {
+        return database.dialect().upsertSql(
             tableName,
-            java.util.List.of("uuid", "username", "selected_pet", "enabled", "nickname", "nickname_visible", "random_on_respawn", "custom_equipment"),
-            java.util.List.of("uuid"),
-            java.util.List.of("username", "selected_pet", "enabled", "nickname", "nickname_visible", "random_on_respawn", "custom_equipment")
-        );
-
-        final String uuidStr = data.uuid().toString();
-        final String username = data.username();
-        final String selectedPet = data.selectedPetId();
-        final boolean enabled = data.enabled();
-        final String nickname = data.nickname();
-        final boolean nicknameVisible = data.nicknameVisible();
-        final boolean randomOnRespawn = data.randomOnRespawn();
-        final String encodedEquipment = encodeEquipment(data.customEquipment());
-
-        return database.executeAsync(ioExecutor, conn ->
-            executeSave(conn, sql, uuidStr, username, selectedPet, enabled, nickname, nicknameVisible, randomOnRespawn, encodedEquipment)
+            List.of("uuid", "username", "selected_pet", "enabled", "nickname", "nickname_visible", "random_on_respawn", "custom_equipment"),
+            List.of("uuid"),
+            List.of("username", "selected_pet", "enabled", "nickname", "nickname_visible", "random_on_respawn", "custom_equipment")
         );
     }
 
@@ -151,36 +165,63 @@ public final class SqlUserStorage implements UserStorage {
         }
     }
 
-    private void executeSave(
-        Connection conn,
-        String sql,
-        String uuidStr,
+    private void executeSave(Connection conn, String sql, RowSnapshot row) throws SQLException {
+        try (PreparedStatement ps = conn.prepareStatement(sql)) {
+            bindSaveParams(ps, row);
+            ps.executeUpdate();
+        }
+    }
+
+    private void executeSaveChunk(Connection conn, String sql, List<RowSnapshot> chunk) throws SQLException {
+        try (PreparedStatement ps = conn.prepareStatement(sql)) {
+            for (RowSnapshot row : chunk) {
+                bindSaveParams(ps, row);
+                ps.addBatch();
+            }
+            ps.executeBatch();
+        }
+    }
+
+    private static void bindSaveParams(PreparedStatement ps, RowSnapshot row) throws SQLException {
+        ps.setString(1, row.uuid());
+        ps.setString(2, row.username());
+        ps.setString(3, row.selectedPet());
+        ps.setBoolean(4, row.enabled());
+        if (row.nickname() != null) {
+            ps.setString(5, row.nickname());
+        } else {
+            ps.setNull(5, Types.VARCHAR);
+        }
+        ps.setBoolean(6, row.nicknameVisible());
+        ps.setBoolean(7, row.randomOnRespawn());
+        if (row.encodedEquipment() != null) {
+            ps.setString(8, row.encodedEquipment());
+        } else {
+            ps.setNull(8, Types.VARCHAR);
+        }
+    }
+
+    private record RowSnapshot(
+        String uuid,
         String username,
         String selectedPet,
         boolean enabled,
-        String nickname,
+        @Nullable String nickname,
         boolean nicknameVisible,
         boolean randomOnRespawn,
-        String encodedEquipment
-    ) throws SQLException {
-        try (PreparedStatement ps = conn.prepareStatement(sql)) {
-            ps.setString(1, uuidStr);
-            ps.setString(2, username);
-            ps.setString(3, selectedPet);
-            ps.setBoolean(4, enabled);
-            if (nickname != null) {
-                ps.setString(5, nickname);
-            } else {
-                ps.setNull(5, Types.VARCHAR);
-            }
-            ps.setBoolean(6, nicknameVisible);
-            ps.setBoolean(7, randomOnRespawn);
-            if (encodedEquipment != null) {
-                ps.setString(8, encodedEquipment);
-            } else {
-                ps.setNull(8, Types.VARCHAR);
-            }
-            ps.executeUpdate();
+        @Nullable String encodedEquipment
+    ) {
+        static RowSnapshot from(UserPetData data) {
+            return new RowSnapshot(
+                data.uuid().toString(),
+                data.username(),
+                data.selectedPetId(),
+                data.enabled(),
+                data.nickname(),
+                data.nicknameVisible(),
+                data.randomOnRespawn(),
+                encodeEquipment(data.customEquipment())
+            );
         }
     }
 

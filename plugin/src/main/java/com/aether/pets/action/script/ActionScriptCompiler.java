@@ -1,8 +1,10 @@
 package com.aether.pets.action.script;
 
+import com.aether.runtime.PaperMaterials;
 import com.aether.config.diagnostic.ConfigDiagnostics;
 import com.aether.config.diagnostic.DiagnosticCategory;
 import com.aether.config.node.ConfigNode;
+import com.aether.config.node.ConfigNodeMerger;
 import com.aether.config.paper.MessageBundle;
 import com.aether.config.view.ConfigSection;
 import com.aether.item.CustomItemRegistry;
@@ -36,7 +38,7 @@ import java.util.function.Supplier;
 public final class ActionScriptCompiler {
 
     private static final Set<String> ACTION_KEYS = Set.of(
-        "extends", "enabled", "category", "description", "priority", "duration",
+        "enabled", "category", "description", "priority", "duration",
         "blocking-movement", "suppress-bobbing", "stop-when", "entities",
         "timeline", "repeat", "motion", "native",
         // Native parameterization keys
@@ -65,11 +67,10 @@ public final class ActionScriptCompiler {
         if (rawSections.isEmpty()) {
             return Map.of();
         }
-        Map<String, ConfigNode.MapNode> resolvedMaps = new LinkedHashMap<>(rawSections.size());
-        Set<String> visiting = new HashSet<>();
-        for (String id : rawSections.keySet()) {
-            resolveInheritance(id, rawSections, resolvedMaps, visiting, diagnostics, messages);
-        }
+        Map<String, ConfigNode.MapNode> raw = new LinkedHashMap<>(rawSections.size());
+        rawSections.forEach((id, section) -> raw.put(id, section.node()));
+        Map<String, ConfigNode.MapNode> resolvedMaps =
+            ConfigNodeMerger.resolveInheritance(raw, "extends", "abstract", diagnostics);
 
         Map<String, CompiledActionBlueprint> result = new LinkedHashMap<>(resolvedMaps.size());
         for (Map.Entry<String, ConfigNode.MapNode> entry : resolvedMaps.entrySet()) {
@@ -85,81 +86,6 @@ public final class ActionScriptCompiler {
             compileSingle(id, mergedSec, global, schema, diagnostics, messages).ifPresent(bp -> result.put(id, bp));
         }
         return Collections.unmodifiableMap(result);
-    }
-
-    private static @Nullable ConfigNode.MapNode resolveInheritance(
-        String id,
-        Map<String, ConfigSection> rawSections,
-        Map<String, ConfigNode.MapNode> resolved,
-        Set<String> visiting,
-        ConfigDiagnostics diagnostics,
-        @Nullable MessageBundle messages
-    ) {
-        ConfigNode.MapNode cached = resolved.get(id);
-        if (cached != null) {
-            return cached;
-        }
-        ConfigSection sec = rawSections.get(id);
-        if (sec == null) {
-            return null;
-        }
-        if (!visiting.add(id)) {
-            diagnostics.error(
-                DiagnosticCategory.SCHEMA,
-                sec.span(),
-                sec.fullPath("extends"),
-                diag(messages, "diagnostics.action-circular-extends", "Action '{id}' has circular extends inheritance.")
-                    .replace("{id}", id)
-            );
-            return sec.node();
-        }
-
-        ConfigNode.MapNode node = sec.node();
-        String parentId = sec.getString("extends", null);
-        if (parentId != null && !parentId.isBlank()) {
-            String normalizedParent = parentId.trim().toLowerCase(Locale.ROOT);
-            ConfigNode.MapNode parentNode = resolveInheritance(normalizedParent, rawSections, resolved, visiting, diagnostics, messages);
-            if (parentNode == null) {
-                diagnostics.warn(
-                    DiagnosticCategory.SCHEMA,
-                    sec.span(),
-                    sec.fullPath("extends"),
-                    diag(messages, "diagnostics.action-missing-parent", "Action '{id}' extends missing parent '{parent}'; extends ignored.")
-                        .replace("{id}", id)
-                        .replace("{parent}", parentId)
-                );
-            } else {
-                node = mergeMapNodes(parentNode, node);
-            }
-        }
-        visiting.remove(id);
-        resolved.put(id, node);
-        return node;
-    }
-
-    private static ConfigNode.MapNode mergeMapNodes(ConfigNode.MapNode parent, ConfigNode.MapNode child) {
-        Map<String, ConfigNode.MapEntry> merged = new LinkedHashMap<>(parent.entries());
-        merged.remove("extends");
-        for (Map.Entry<String, ConfigNode.MapEntry> e : child.entries().entrySet()) {
-            String key = e.getKey();
-            if ("extends".equalsIgnoreCase(key)) {
-                continue;
-            }
-            ConfigNode.MapEntry parentEntry = merged.get(key);
-            if (parentEntry != null
-                && parentEntry.value() instanceof ConfigNode.MapNode pMap
-                && e.getValue().value() instanceof ConfigNode.MapNode cMap
-                && "timeline".equalsIgnoreCase(key)) {
-                // Timeline keyframes merge by tick so children can tweak single keyframes
-                Map<String, ConfigNode.MapEntry> kfMerged = new LinkedHashMap<>(pMap.entries());
-                kfMerged.putAll(cMap.entries());
-                ConfigNode.MapNode mergedKf = new ConfigNode.MapNode(kfMerged, cMap.span(), cMap.comments());
-                merged.put(key, e.getValue().withValue(mergedKf));
-            } else {
-                merged.put(key, e.getValue());
-            }
-        }
-        return new ConfigNode.MapNode(merged, child.span(), child.comments());
     }
 
     private static Optional<CompiledActionBlueprint> compileSingle(
@@ -881,23 +807,24 @@ public final class ActionScriptCompiler {
         if (CustomItemRegistry.hasPrefix(trimmed)) {
             return new GuiItemSpec(
                 trimmed, 1, null, List.of(), false, false,
-                null, null, null, null, List.of(), null,
+                null, null, null, List.of(), null,
                 Map.of(), null, null, null, null, null, false, null, null, null,
                 List.of(), List.of(), List.of(), List.of(), List.of()
             );
         }
         String matPart = trimmed;
-        Integer cmd = null;
+        Float cmd = null;
         int at = trimmed.indexOf('@');
         if (at > 0 && at < trimmed.length() - 1) {
             matPart = trimmed.substring(0, at);
             try {
-                cmd = Integer.parseInt(trimmed.substring(at + 1).trim());
+                cmd = Float.parseFloat(trimmed.substring(at + 1).trim());
+                if (!Float.isFinite(cmd)) return null;
             } catch (NumberFormatException ignored) {
                 return null;
             }
         }
-        Material mat = Material.matchMaterial(matPart.toUpperCase(Locale.ROOT));
+        Material mat = PaperMaterials.find(matPart.toUpperCase(Locale.ROOT));
         if (mat == null) {
             return null;
         }
@@ -906,9 +833,9 @@ public final class ActionScriptCompiler {
         }
         return new GuiItemSpec(
             mat.name(), 1, null, List.of(), false, false,
-            null, cmd, null, null, List.of(), null,
+            null, null, null, List.of(), null,
             Map.of(), null, null, null, null, null, false, null, null, null,
-            List.of(), List.of(), List.of(), List.of(), List.of()
+            List.of(cmd), List.of(), List.of(), List.of(), List.of()
         );
     }
 

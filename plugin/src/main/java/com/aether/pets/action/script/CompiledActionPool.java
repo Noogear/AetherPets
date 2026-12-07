@@ -118,7 +118,6 @@ public final class CompiledActionPool {
     /**
      * Resolves all entries once for a concrete entity type into direct zero-lookup factories.
      */
-    @SuppressWarnings("unchecked")
     public BoundPool bind(ActionRegistryImpl registry, @Nullable EntityType entityType) {
         if (actionIds.length == 0 || registry == null) {
             return BoundPool.EMPTY;
@@ -144,7 +143,7 @@ public final class CompiledActionPool {
             return BoundPool.EMPTY;
         }
         return new BoundPool(
-            boundSuppliers.toArray(Supplier[]::new),
+            List.copyOf(boundSuppliers),
             Arrays.copyOf(weights, count),
             sum,
             maxPriority
@@ -153,14 +152,14 @@ public final class CompiledActionPool {
 
     public static final class BoundPool {
 
-        public static final BoundPool EMPTY = new BoundPool(new Supplier[0], new int[0], 0, Integer.MIN_VALUE);
+        public static final BoundPool EMPTY = new BoundPool(List.of(), new int[0], 0, Integer.MIN_VALUE);
 
-        private final Supplier<PetAction>[] factories;
+        private final List<Supplier<PetAction>> factories;
         private final int[] cumulativeWeights;
         private final int totalWeight;
         private final int maxPriority;
 
-        private BoundPool(Supplier<PetAction>[] factories, int[] cumulativeWeights, int totalWeight, int maxPriority) {
+        private BoundPool(List<Supplier<PetAction>> factories, int[] cumulativeWeights, int totalWeight, int maxPriority) {
             this.factories = factories;
             this.cumulativeWeights = cumulativeWeights;
             this.totalWeight = totalWeight;
@@ -168,7 +167,7 @@ public final class CompiledActionPool {
         }
 
         public boolean isEmpty() {
-            return factories.length == 0;
+            return factories.isEmpty();
         }
 
         public int maxPriority() {
@@ -176,20 +175,20 @@ public final class CompiledActionPool {
         }
 
         public @Nullable PetAction createRandom() {
-            int len = factories.length;
+            int len = factories.size();
             if (len == 0) {
                 return null;
             }
             if (len == 1) {
-                return factories[0].get();
+                return factories.getFirst().get();
             }
             int roll = ThreadLocalRandom.current().nextInt(totalWeight);
             for (int i = 0; i < len; i++) {
                 if (roll < cumulativeWeights[i]) {
-                    return factories[i].get();
+                    return factories.get(i).get();
                 }
             }
-            return factories[len - 1].get();
+            return factories.getLast().get();
         }
     }
 }

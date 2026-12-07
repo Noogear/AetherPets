@@ -36,7 +36,7 @@ public final class AppearanceRegistryImpl implements AppearanceRegistry {
     private final Map<String, AppearanceFactory> factories = new ConcurrentHashMap<>();
     private final EyeHeightRegistry eyeHeightRegistry;
     private volatile Supplier<MainConfig.VisualSettings> visualSettingsSupplier = () -> MainConfig.VisualSettings.DEFAULT;
-    private volatile ClientVersion clientVersion = ClientVersion.V_1_21_4;
+    private volatile ClientVersion clientVersion = ClientVersion.V_26_3;
 
     public AppearanceRegistryImpl(EyeHeightRegistry eyeHeightRegistry) {
         this.eyeHeightRegistry = eyeHeightRegistry;
@@ -422,6 +422,7 @@ public final class AppearanceRegistryImpl implements AppearanceRegistry {
             case "mainhand", "main_hand", "hand" -> EquipmentSlot.MAIN_HAND;
             case "offhand", "off_hand" -> EquipmentSlot.OFF_HAND;
             case "body" -> EquipmentSlot.BODY;
+            case "saddle" -> EquipmentSlot.SADDLE;
             default -> null;
         };
     }

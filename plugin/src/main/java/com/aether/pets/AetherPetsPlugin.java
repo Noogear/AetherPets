@@ -1,5 +1,8 @@
 package com.aether.pets;
 
+import com.aether.runtime.hub.AetherServiceHub;
+
+import com.aether.item.CustomContentReloadBridge;
 import com.aether.command.AetherCommands;
 import com.aether.command.bridge.AetherCommandBridge;
 import com.aether.command.spi.CommandMessages;
@@ -7,7 +10,6 @@ import com.aether.pets.api.AetherPetsAPI;
 import com.aether.pets.listener.PluginEventBridge;
 import com.aether.pets.command.AetherPetsCommand;
 import com.aether.pets.runtime.AetherPetsRuntime;
-import com.github.retrooper.packetevents.PacketEvents;
 import org.bukkit.Bukkit;
 import org.bukkit.plugin.java.JavaPlugin;
 
@@ -18,9 +20,13 @@ import org.bukkit.plugin.java.JavaPlugin;
 public final class AetherPetsPlugin extends JavaPlugin {
 
     private AetherPetsRuntime runtime;
+    private CustomContentReloadBridge.Handle customContent;
 
     @Override
     public void onEnable() {
+        if (!AetherServiceHub.validateEnvironment(this)) {
+            return;
+        }
         this.runtime = new AetherPetsRuntime(this);
         if (!runtime.enable()) {
             Bukkit.getPluginManager().disablePlugin(this);
@@ -28,7 +34,7 @@ public final class AetherPetsPlugin extends JavaPlugin {
         }
 
         Bukkit.getPluginManager().registerEvents(new PluginEventBridge(runtime), this);
-        PacketEvents.getAPI().getEventManager().registerListener(runtime.interactionRouter());
+        runtime.viewerTracker().attach(this, com.aether.runtime.spatial.AsyncSpatialEngine.sharedOrLocal(this), 2.0, 200L);
 
         AetherCommands commands = AetherCommands.builder(this)
             .messages(AetherCommandBridge.messages(runtime.messageService(), java.util.Map.of(
@@ -42,8 +48,9 @@ public final class AetherPetsPlugin extends JavaPlugin {
 
         AetherPetsAPI.setProvider(runtime);
         runtime.restoreOnlinePlayers();
+        customContent = CustomContentReloadBridge.attach(this, provider -> runtime.refreshCustomContent());
 
-        getLogger().info("AetherPets 已成功启用（Paper/Folia 1.21.4+，已加载 "
+        getLogger().info("AetherPets 已成功启用（Paper/Folia 26.3+，已加载 "
             + runtime.petManager().getDefinitions().size() + " 个宠物模板与 "
             + runtime.actionRegistry().getIds().size() + " 个动作，异步模拟线程: "
             + runtime.eventLoops().shardCount() + "）。");
@@ -51,13 +58,18 @@ public final class AetherPetsPlugin extends JavaPlugin {
 
     @Override
     public void onDisable() {
+        if (customContent != null) {
+            customContent.close();
+            customContent = null;
+        }
         if (runtime != null) {
             if (runtime.interactionRouter() != null) {
-                PacketEvents.getAPI().getEventManager().unregisterListener(runtime.interactionRouter());
+                runtime.interactionRouter().close();
             }
             runtime.disable();
             runtime = null;
         }
         AetherPetsAPI.setProvider(null);
+        AetherServiceHub.closePluginScope(this);
     }
 }

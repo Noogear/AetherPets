@@ -16,7 +16,7 @@ import org.bukkit.entity.Player;
 import java.util.*;
 
 /**
- * Generic appearance supporting every Minecraft 1.21.4+ living/non-living mob entity type via
+ * Generic appearance supporting every Minecraft 26.3+ living/non-living mob entity type via
  * {@link MetadataTrait} composition, capability-aware pose routing, and {@code Attributes.SCALE}.
  */
 public class MobAppearance implements PetAppearance {

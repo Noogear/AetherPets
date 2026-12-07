@@ -109,16 +109,26 @@ class PermissionAndCommandAuditTest {
         service.getUnlockedDefinitions(mockPlayer, catalog, d -> true, 2L);
         assertEquals(6, bukkitPermChecks.get());
 
+        // invalidateAll clears cached snapshots across all players
+        service.invalidateAll();
+        service.getUnlockedDefinitions(mockPlayer, catalog, d -> true, 2L);
+        assertEquals(8, bukkitPermChecks.get());
+
+        // Zero TTL dynamically bypasses cache even when cacheUnlockedPets is enabled
+        settingsRef.set(new MainConfig.PermissionSettings(true, 0L));
+        service.getUnlockedDefinitions(mockPlayer, catalog, d -> true, 2L);
+        assertEquals(10, bukkitPermChecks.get());
+
         // Turning off cacheUnlockedPets bypasses snapshot cache
         settingsRef.set(new MainConfig.PermissionSettings(false, 0L));
         service.getUnlockedDefinitions(mockPlayer, catalog, d -> true, 2L);
-        assertEquals(8, bukkitPermChecks.get());
+        assertEquals(12, bukkitPermChecks.get());
         service.close();
     }
 
     @Test
     void actionRegistryDescribesEntityProfilesAccuratelyForCommandInspection() {
-        ActionRegistryImpl registry = ActionRegistryImpl.loadClasspathDefaults(new MetadataSchemaRegistry(ServerVersion.V_1_21_4));
+        ActionRegistryImpl registry = ActionRegistryImpl.loadClasspathDefaults(new MetadataSchemaRegistry(ServerVersion.V_26_3));
 
         var fox = registry.describeForEntity(EntityTypes.FOX);
         assertEquals(EntityCapabilities.Archetype.QUADRUPED, fox.archetype());
@@ -159,7 +169,7 @@ class PermissionAndCommandAuditTest {
             77,
             UUID.randomUUID(),
             EntityTypes.PLAYER,
-            new MetadataSchemaRegistry(ServerVersion.V_1_21_4)
+            new MetadataSchemaRegistry(ServerVersion.V_26_3)
         );
         entity.setEquipment(EquipmentSlot.HELMET, ItemStack.builder().type(ItemTypes.DIAMOND_HELMET).build());
         List<PacketWrapper<?>> out = new ArrayList<>();

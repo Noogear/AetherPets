@@ -1,5 +1,6 @@
 package com.aether.pets.action.script;
 
+import com.aether.runtime.PaperMaterials;
 import com.aether.config.core.ConfigManager;
 import com.aether.config.core.ResourceProvider;
 import com.aether.config.diagnostic.ConfigDiagnostics;
@@ -316,7 +317,7 @@ public final class ActionCatalogLoader {
         }
         EnumSet<Material> feedItems = EnumSet.noneOf(Material.class);
         for (String matName : feedSec.getStringList("items")) {
-            Material mat = Material.matchMaterial(matName.trim().toUpperCase(Locale.ROOT));
+            Material mat = PaperMaterials.find(matName.trim().toUpperCase(Locale.ROOT));
             if (mat != null) {
                 feedItems.add(mat);
             } else {

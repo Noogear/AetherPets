@@ -1,37 +1,50 @@
 # ==============================================================================
 # AetherPets 主配置文件
-# 适配 Paper & Folia 1.21.4+ 的纯 PacketEvents 高性能浮空宠物插件
+# 适配 Paper & Folia 26.3+ 的高性能浮空宠物插件
+# 语言文件位于 lang/ 目录，宠物模板位于 pets/ 目录，动作与触发位于 actions/ 目录
 # ==============================================================================
 config-version: 4
 
+# 插件默认语言（支持 zh_CN / en_US，对应 lang/ 目录下的语言文件）
 locale: "zh_CN"
 
 # 主命令名、别名与描述配置（修改主命令或别名后需重启服务器生效）
 commands:
+  # 主命令名称（例如设为 "aetherpets" 即 /aetherpets）
   primary: "aetherpets"
+  # 快捷别名列表
   aliases:
     - "pet"
     - "pets"
     - "ap"
     - "apets"
+  # 命令帮助中显示的简短描述
   description: "AetherPets management command"
 
+# 数据存储配置（修改存储类型或数据库连接信息后需重启服务器生效）
 database:
-  # 存储后端类型: YAML / SQLITE / MYSQL / MARIADB / POSTGRESQL
+  # 存储方式：YAML（本地文件）/ SQLITE（单机数据库）/ MYSQL / MARIADB / POSTGRESQL
   type: YAML
+  # SQLite 数据库文件路径（仅 type 为 SQLITE 时生效）
   file: "data/storage.db"
+  # 以下连接参数仅在远程数据库（MYSQL / MARIADB / POSTGRESQL）时生效
   host: "127.0.0.1"
   port: 3306
   database: "aetherpets"
   username: "root"
   password: ""
+  # 数据库表名前缀（仅 SQL 数据库生效，建议多服或合库时保持独立）
   table-prefix: "aetherpets_"
+  # 是否启用 SSL 加密连接（仅远程数据库生效）
   use-ssl: false
+  # 是否允许 MySQL 公钥检索（仅远程 MySQL 8+ 非 SSL 连接时常需开启）
   allow-public-key-retrieval: true
+  # 数据库连接池最大连接数（仅远程数据库生效）
   max-pool-size: 8
-  # 脏数据定时异步保存间隔（单位：tick，1200 ticks = 60 秒；设为 0 则仅在玩家退出和关服时保存）
+  # 定时自动保存玩家宠物数据间隔（单位：tick，1200 ticks = 60 秒；设为 0 则仅在玩家退出和关服时保存）
   auto-save-interval-ticks: 1200
 
+# 全局运行参数
 settings:
   # 新玩家首次进服默认选中的宠物模板 ID
   default-pet: "allay"
@@ -41,152 +54,194 @@ settings:
   default-nickname-visible: false
   # 玩家修改宠物昵称后是否自动开启名牌显示
   auto-show-nametag-on-rename: true
-  # 是否在支持 Paper Dialog 的版本优先使用原生输入弹窗（关闭则使用聊天栏输入）
-  prefer-dialog: true
   # 主人死亡时是否立即收回宠物
   despawn-on-death: true
   # 宠物模板未单独指定 scale 时的全局默认缩放倍率
   default-scale: 0.65
-  # 宠物模板未单独指定高度偏移时的默认 Y 轴额外偏移
+  # 宠物模板未单独指定高度偏移时的默认 Y 轴额外偏移（单位：格）
   default-height-offset: 0.0
-  # 世界过滤模式: BLACK_LIST（禁用列表）/ WHITE_LIST（仅允许白名单世界）
+  # 世界过滤模式：BLACK_LIST（禁用列表）/ WHITE_LIST（仅允许白名单世界）
   world-filter-mode: BLACK_LIST
-  # 禁止宠物出现的世界名称列表（忽略大小写；BLACK_LIST 模式生效）
+  # 禁止宠物出现的世界名称列表（忽略大小写；BLACK_LIST 模式生效，以下为示例世界名，可按需修改或留空）
   world-blacklist:
     - blacklisted_world
   # 仅允许宠物出现的世界名称列表（忽略大小写；WHITE_LIST 模式生效）
   world-whitelist: []
 
-# 自动隐藏策略配置
+# 宠物自动隐藏策略配置
 visibility:
+  # 主人隐身药水生效时是否自动隐藏宠物
   hide-when-invisible: true
+  # 主人处于管理员隐身状态时是否自动隐藏宠物
   hide-when-vanished: true
+  # 主人进入战斗状态时是否暂时隐藏宠物
   hide-in-combat: false
+  # 战斗状态自动隐藏持续时间（单位：秒，脱战后恢复显示）
   combat-hide-seconds: 10
+  # 自动隐藏宠物的玩家游戏模式列表（可选：SURVIVAL / CREATIVE / ADVENTURE / SPECTATOR）
   hidden-gamemodes:
     - SPECTATOR
 
-# 宠物自定义昵称长度、字符集、违禁词、冷却与富文本配置
+# 宠物自定义昵称规则配置
 nickname:
+  # 宠物自定义昵称最小可见字符长度
   min-length: 1
+  # 宠物自定义昵称最大可见字符长度（不计入颜色标签字符）
   max-length: 32
+  # 允许字符的正则表达式（留空表示不限制字符集）
   allowed-pattern: ""
+  # 禁止包含的敏感词列表（不区分大小写，包含即拦截）
   blocked-words: []
+  # 改名冷却时间（单位：秒，0 表示无冷却）
   cooldown-seconds: 0
+  # 是否允许拥有 aetherpets.rename.color 权限的玩家在昵称中使用 MiniMessage 颜色与渐变标签
   allow-mini-message: false
 
+# 浮空跟随与移动手感参数
 movement:
-  # 跟随模式:
-  # - COMFORT_HOVER: 舒适半径悬停（推荐，主角旋转视角时宠物静止悬停并面向主人）
-  # - SHOULDER_FOLLOW: 肩侧伴飞（仅在主角移动时更新朝向，静止转视角不会甩飞宠物）
+  # 跟随模式：
+  # - COMFORT_HOVER: 舒适半径悬停（推荐，主人原地转视角时宠物静止悬停并面向主人，不乱跑）
+  # - SHOULDER_FOLLOW: 肩侧伴飞（始终跟随在主人肩侧，静止转视角时锁定位置不甩飞）
   follow-mode: COMFORT_HOVER
+  # COMFORT_HOVER 模式下的舒适悬停外半径（单位：格；主人移动超出此距离后宠物才温柔跟上）
   comfort-radius: 2.2
+  # COMFORT_HOVER 模式下的追随停靠半径（单位：格；宠物跟上后停靠的距离，需小于等于 comfort-radius）
   stop-radius: 1.5
-  # SHOULDER_FOLLOW 模式下的默认肩部偏移（x=右肩横向，y=相对眼高垂直偏移，z=前后偏移，负数为身后）
+  # SHOULDER_FOLLOW 模式下的默认肩部偏移（单位：格；x=右肩横向，y=相对眼高垂直偏移，z=前后偏移，负数为身后）
   shoulder-offset:
     x: 0.9
     y: 0.35
     z: -0.75
-  # 浮空移动最大速度（格/秒）
+  # 浮空移动最大速度（单位：格/秒）
   max-speed: 11.0
-  # 临界阻尼弹簧刚度与阻尼系数（保证顺滑起步、无过冲刹车）
+  # 跟随响应紧致度与刹车平稳度（stiffness 越大起步跟进越快，damping 越大到达时刹车越稳、不易来回晃动）
   spring-stiffness: 26.0
   spring-damping: 9.8
-  # 浮空呼吸起伏振幅与频率（仅作用于渲染层，不漂移物理坐标）
+  # 浮空上下呼吸起伏振幅（单位：格；仅影响上下漂浮视觉效果，不改变实际跟随位置，设为 0 可关闭上下漂浮）
   bobbing-amplitude: 0.14
+  # 浮空上下呼吸起伏速度（数值越大上下起伏越快，默认 0.12）
   bobbing-frequency: 0.12
-  # 3D 轻量避障排斥力强度（自动绕开墙面、地面与天花板）
+  # 3D 避障推离强度（自动绕开墙面、地面与天花板，防止穿模）
   avoidance-strength: 16.0
-  # 与主人距离超过该值时触发安全螺旋瞬移（格）
+  # 与主人距离超过该值时直接瞬移回到主人身边（单位：格）
   teleport-distance: 24.0
-  # 主人停止移动多久后判定为静止状态（tick，默认 20）
+  # 主人停止移动多久后判定为静止状态（单位：tick，20 ticks = 1 秒，影响待机动作触发）
   idle-delay-ticks: 20
-  # COMFORT_HOVER 模式下宠物与主人之间保持的最小个人空间半径（格）
+  # COMFORT_HOVER 模式下宠物与主人之间保持的最小个人空间半径（单位：格，避免贴脸挡视野）
   personal-radius: 0.85
 
+# 视野范围与性能调节参数
 performance:
-  # 统一可见距离（单位：方块；玩家进入该范围内才通过发包生成宠物）
+  # 宠物可见距离（单位：格；其他玩家进入该范围内才能看到宠物）
   view-distance: 36.0
-  # 视野差分检测周期（单位：tick；结合空间网格拓扑版本号缓存，静止时几乎零开销）
+  # 宠物可见范围检测间隔（单位：tick，默认 10；玩家静止时开销极低）
   viewer-refresh-interval-ticks: 10
-  # 主人静止且无动作时的降频同步间隔（单位：tick；1 保持 20Hz 起伏丝滑，不移动时发包器自动降为零发包）
+  # 主人静止且无动作时的宠物位置更新间隔（单位：tick；设为 1 保持上下漂浮最流畅，调大可进一步省流）
   lod-idle-interval-ticks: 1
-  # 位移与转向静默阈值（低于该阈值不发包）
+  # 位置与朝向微小变化忽略阈值（move-epsilon 单位：格，rotation-epsilon 单位：度；低于阈值时跳过同步以节省带宽）
   move-epsilon: 0.002
   rotation-epsilon: 1.0
-  # 周期性绝对坐标纠偏间隔（单位：tick，防止相对移动定点小数累积误差）
+  # 定时校准宠物位置的间隔（单位：tick，防止长时间移动产生位置偏差）
   force-teleport-interval-ticks: 40
-  # 专用异步分片模拟循环线程数（0 = 自动按 CPU 核心数分配 1~4 线程，也可手动固定 1~8）
+  # 后台宠物计算线程数（0 = 自动按服务器核心数分配 1~4，也可手动固定 1~8；修改后需重启服务器生效）
   worker-threads: 0
-  # 主人状态与局部避障掩码采样间隔（单位：tick，1 = 每 tick 采样最顺滑，2 = 减半主线程采样开销）
-  snapshot-interval-ticks: 1
 
+# 宠物点击交互、碰撞区域与换装风控配置
 interaction:
-  # 碰撞箱模式:
-  # - INTERACTION_ENTITY: 生成独立隐形发包交互实体（推荐，迷你宠物也能轻松点击）
-  # - NATIVE: 直接点击主视觉实体（盔甲架将关闭 marker 标志）
-  # - NONE: 彻底关闭碰撞箱，实现 100% 交互穿透
+  # 点击区域模式：
+  # - INTERACTION_ENTITY: 独立隐形点击区域（推荐，体型很小的宠物也能轻松点击）
+  # - NATIVE: 直接点击宠物模型本身（盔甲架宠物会启用自身碰撞体积）
+  # - NONE: 完全关闭点击交互，鼠标可直接穿透宠物
   hitbox-mode: INTERACTION_ENTITY
+  # 默认隐形点击区域宽度（单位：格，可在单个宠物模板中覆写）
   default-hitbox-width: 0.8
+  # 默认隐形点击区域高度（单位：格，可在单个宠物模板中覆写）
   default-hitbox-height: 0.9
-  # 同玩家同实体交互包防抖窗口（毫秒，自动合并单次右键产生的多条交互包）
+  # 防止单次右键重复触发的冷却时间（单位：毫秒）
   debounce-ms: 150
-  # 是否允许主人潜行右键宠物快捷打开菜单
+  # 是否允许主人潜行右键宠物快捷打开管理菜单（开启 equip-require-sneak 时，手持可穿戴或卸装物品会优先换装/卸装，空手潜行右键则打开菜单）
   sneak-right-click-menu: true
-  # 是否允许主人手持可穿戴装备/物品右键宠物为其换装（手持剪刀右键可卸下全部穿戴）
+  # 是否允许主人手持装备或物品为宠物换装（需拥有 aetherpets.equip 权限；配合 equip-require-sneak 决定是否需潜行右键，手持 equip-filter.unequip-material 指定物品可一键卸下全部穿戴）
   equip-enabled: true
-  # 右键穿戴模式: COSMETIC（纯外观投影，不消耗背包物品）/ PHYSICAL（真实消耗与返还物品）
+  # 宠物换装模式：COSMETIC（纯外观展示，不消耗背包物品）/ PHYSICAL（真实消耗背包物品并在卸下时返还）
   equip-mode: COSMETIC
-  # 是否要求潜行（Shift+右键）携带物品时才为宠物换装（避免普通手持物品右键抚摸时误换装）
+  # 是否要求潜行（Shift+右键）携带物品时才为宠物换装（避免普通手持物品右键抚摸时误换装；空手潜行右键仍按上方配置打开菜单）
   equip-require-sneak: true
-  # 宠物穿戴装备风控过滤与卸装工具配置
+  # 宠物穿戴装备过滤规则与卸装工具配置
   equip-filter:
+    # 物品过滤模式：BLACK_LIST（禁止下方列表）/ WHITE_LIST（仅允许下方列表）
     filter-mode: BLACK_LIST
+    # 禁止或仅允许穿戴的物品列表（支持原版材质、材质@CustomModelData、#标签 及 CraftEngine/ItemsAdder 等自定义物品 ID）
     materials: []
+    # 是否禁止穿戴带有自定义名称的物品（防止玩家误将重要或绑定装备给宠物）
     block-named-items: false
+    # 是否禁止穿戴带有附魔的物品
     block-enchanted-items: false
+    # 是否禁止穿戴带有自定义外观或特殊数据的物品
     block-custom-items: false
+    # 用于右键一键卸下宠物全部穿戴装备的物品材质（默认 SHEARS 剪刀）
     unequip-material: "SHEARS"
+    # 是否允许将带有自定义外观模型或支持头戴的物品作为帽子穿戴到宠物头部
     allow-custom-hats: true
+  # 为宠物穿戴装备时播放的音效（格式：音效名;音量;音调，填 none 可静音）
   equip-sound: "item.armor.equip_generic;0.75;1.15"
+  # 一键卸下宠物装备时播放的音效（格式：音效名;音量;音调，填 none 可静音）
   unequip-sound: "entity.sheep.shear;0.7;1.2"
 
+# 权限检查与解锁列表短效缓存配置
 permissions:
-  # 是否开启玩家已解锁宠物列表短效缓存（大幅消除打开菜单或 Tab 补全时的全量遍历开销）
+  # 是否开启玩家已解锁宠物列表短效缓存（打开菜单或命令补全时避免重复逐一查询权限）
   cache-unlocked-pets: true
-  # 解锁列表短效缓存过期时间（毫秒，默认 5000ms）
+  # 解锁列表缓存过期时间（单位：毫秒，默认 5000ms）
   cache-ttl-ms: 5000
 
-# 第三方钩子开关配置
+# 第三方插件联动开关配置
 hooks:
-  # 是否注册 PlaceholderAPI 占位符扩展（%aetherpets_*%）
+  # 是否注册 PlaceholderAPI 占位符扩展，支持以下常用变量：
+  # %aetherpets_pet% / %aetherpets_pet_id% / %aetherpets_pet_name% / %aetherpets_pet_display%
+  # %aetherpets_nickname% / %aetherpets_enabled% / %aetherpets_enabled_status% / %aetherpets_active%
+  # %aetherpets_nametag_visible% / %aetherpets_random% / %aetherpets_current_action%
+  # %aetherpets_unlocked_count% / %aetherpets_total_count% / %aetherpets_active_count% / %aetherpets_has_pet_<id>%
   placeholder-api-enabled: true
-  # 是否在消息、菜单与名牌中解析外部 PlaceholderAPI 变量
+  # 是否在消息、菜单与名牌中解析其他插件提供的 PlaceholderAPI 变量
   parse-external-placeholders: true
 
+# 宠物头顶悬浮名牌样式配置
 nametag:
-  # 宠物头顶名牌格式（支持 MiniMessage、{nickname}/{owner}/{pet}/{pet_id} 与外部 PAPI 变量）
+  # 宠物头顶名牌格式（支持 MiniMessage、{nickname} / {owner} / {pet} / {pet_id} 与外部 PAPI 变量）
   format: "<gradient:#7dd3fc:#c084fc>{nickname}</gradient>"
-  # 未设置自定义昵称时是否同样套用 format 模板渲染宠物默认名称
+  # 未设置自定义昵称时是否同样套用上方 format 模板渲染宠物默认名称
   apply-format-without-nickname: true
-  # 朝向模式: FIXED / VERTICAL / HORIZONTAL / CENTER
+  # 名牌朝向模式：FIXED（固定）/ VERTICAL（仅左右跟随玩家视角）/ HORIZONTAL（仅上下跟随）/ CENTER（始终完全正对玩家）
   billboard: VERTICAL
+  # 单行文字最大宽度（像素，超出自动换行）
   line-width: 200
-  # 背景颜色（支持 #AARRGGBB、#RRGGBB、'transparent' 或 'default'）
+  # 名牌背景颜色（支持 #AARRGGBB、#RRGGBB、'transparent' 全透明 或 'default' 原版半透明黑底）
   background-color: "transparent"
+  # 文字不透明度（默认 -1 表示完全不透明；取值 -128~127 对应 0~255 透明度，例如 -1=100%、-64≈75%、127≈50%）
   text-opacity: -1
+  # 是否开启文字投影
   shadow: true
+  # 是否允许隔墙透视看到名牌
   see-through: false
+  # 名牌缩放最小下限（防止体型很小的宠物名牌过小看不清）
   min-scale: 0.5
+  # 名牌在宠物缩放倍率基础上的额外增量（实际缩放 = max(min-scale, 宠物缩放 + scale-bonus)）
   scale-bonus: 0.25
+  # 常规宠物名牌相对宠物头顶基准点的垂直偏移（单位：格）
   y-offset: 0.25
+  # 无碰撞体积盔甲架宠物名牌的垂直偏移（单位：格）
   marker-y-offset: 0.65
 
-# Display 展示实体与盔甲架默认渲染参数
+# 悬浮展示物品与盔甲架默认外观参数
 visual:
+  # 悬浮物品宠物的默认摆放视角：NONE / THIRDPERSON_LEFTHAND / THIRDPERSON_RIGHTHAND / FIRSTPERSON_LEFTHAND / FIRSTPERSON_RIGHTHAND / HEAD / GUI / GROUND / FIXED
   item-display-transform: "FIXED"
+  # 悬浮物品/方块宠物的动作过渡平滑时长（单位：tick，范围 0~40，0 为立即切换）
   display-interpolation-duration: 2
+  # 动作粒子效果的默认基础扩散速度
   particle-speed: 0.02
+  # 盔甲架宠物的默认姿态角度预设（单位：度；x/y/z 分别控制对应部位的三轴旋转角度）
   armor-stand-poses:
     standing:
       head: { x: 0.0, y: 0.0, z: 0.0 }
@@ -216,4 +271,3 @@ visual:
       right-arm: { x: 65.0, y: 0.0, z: 5.0 }
       left-leg: { x: 75.0, y: 0.0, z: -2.0 }
       right-leg: { x: 75.0, y: 0.0, z: 2.0 }
-

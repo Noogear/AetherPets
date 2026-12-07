@@ -8,7 +8,6 @@ import com.aether.config.core.AetherDataLayout;
 import com.aether.config.core.ConfigManager;
 import com.aether.config.core.ReloadResult;
 import com.aether.config.paper.PaperDiagnostics;
-import com.aether.prompt.ChatPromptManager;
 import com.aether.prompt.DialogAdapter;
 import com.aether.gui.menu.DeclarativeMenuHost;
 import com.aether.gui.menu.MenuRegistry;
@@ -97,6 +96,7 @@ public final class AetherPetsRuntime implements AetherPetsAPI.Provider {
     private PetManagerImpl petManager;
     private SkinService skinService;
     private PermissionService permissionService;
+    private @Nullable com.aether.hook.permission.UnifiedPermissionService unifiedPermissions;
     private DeclarativeMenuHost menuHost;
     private ModularPlaceholderBridge placeholderBridge;
     private volatile @Nullable AutoCloseable placeholderHandle;
@@ -109,6 +109,7 @@ public final class AetherPetsRuntime implements AetherPetsAPI.Provider {
     }
 
     public boolean enable() {
+        com.aether.text.AetherText.setPlugin(plugin);
         ConfigManager configManager = PluginConfig.createConfigManager();
         this.messageService = MessageBundle.loadDefault(
             configManager,
@@ -126,26 +127,27 @@ public final class AetherPetsRuntime implements AetherPetsAPI.Provider {
             AetherDataLayout.normalizeLocale(pluginConfig.main().locale()).replace('_', '-')
         ));
         this.menuHost = DeclarativeMenuHost.builder(plugin)
-            .enableDialogPrompts()
-            .enableChatPrompts()
             .messages(this.messageService)
             .menusDirectory(
                 AetherDataLayout.of(plugin.getDataFolder().toPath()).menusDir(),
                 configManager,
                 java.util.List.of("menus/pets.yml")
             )
+            .promptsFile(
+                AetherDataLayout.of(plugin.getDataFolder().toPath()).settingFile("prompts"),
+                configManager,
+                null
+            )
             .install(PetMenuGui.menuModule(this))
             .buildAndLoad();
+        for (String w : this.menuHost.registry().validateMenus()) {
+            logger.warn("[MenuLint] {}", w);
+        }
         this.scheduler = new AetherScheduler(plugin);
         this.ioExecutor = new BackgroundIoExecutor("AetherPets-IO");
         this.idAllocator = new EntityIdAllocator();
-        this.packetDispatcher = new PacketDispatcher();
-        this.eventLoops = new ShardedEventLoopGroup(
-            "AetherPets",
-            pluginConfig.performance().workerThreads(),
-            packetDispatcher,
-            throwable -> plugin.getSLF4JLogger().warn("Exception in AetherPets async EventLoop", throwable)
-        );
+        this.packetDispatcher = PacketDispatcher.sharedOrLocal(plugin);
+        this.eventLoops = PacketDispatcher.eventLoops(plugin, pluginConfig.performance().workerThreads());
 
         this.eyeHeightRegistry = new EyeHeightRegistry();
         this.eyeHeightRegistry.loadDefaults(plugin);
@@ -161,7 +163,7 @@ public final class AetherPetsRuntime implements AetherPetsAPI.Provider {
 
         this.interactionRegistry = new InteractionRegistryImpl();
         this.viewerTracker = new SpatialViewerTracker();
-        this.interactionRouter = new PacketInteractionRouter<>(
+        this.interactionRouter = PacketInteractionRouter.sharedOrLocal(
             plugin,
             pluginConfig.interaction().debounceMs(),
             (actor, pet, sneaking, action) -> {
@@ -177,7 +179,7 @@ public final class AetherPetsRuntime implements AetherPetsAPI.Provider {
                 }
             }
         );
-        this.skinService = new SkinService(ioExecutor);
+        this.skinService = SkinService.sharedOrLocal(plugin);
         AetherPetsRuntime.ITEM_FACTORY.bindSkinService(skinService);
 
         this.userStorage = createStorage(pluginConfig.database());
@@ -197,7 +199,15 @@ public final class AetherPetsRuntime implements AetherPetsAPI.Provider {
             plugin.getPluginMeta().getVersion()
         );
         this.placeholderBridge.setRootResolver(this::resolvePlaceholder);
-        this.placeholderBridge.setOutboundCacheTtlMs(500L);
+        this.placeholderBridge.setOutboundCacheTtlMs(3_000L);
+        if (Bukkit.getServer() != null) {
+            this.unifiedPermissions = new com.aether.hook.permission.UnifiedPermissionService(plugin);
+            this.unifiedPermissions.onPermissionRecalculate(pid -> {
+                permissionService.invalidate(pid);
+                PetMenuGui.markViewerDirty(pid);
+                invalidatePlayerPlaceholders(pid);
+            });
+        }
         this.placeholderBridge.registerPlaceholderDocs(List.of(
             "%aetherpets_total_count%",
             "%aetherpets_active_count%",
@@ -216,12 +226,11 @@ public final class AetherPetsRuntime implements AetherPetsAPI.Provider {
             "%aetherpets_has_pet_<id>%"
         ));
         this.interactionRouter.setOwnerPulseSink(
-            (ownerUuid, bit) -> petManager.emitOwnerPulse(ownerUuid, OwnerStateBuffer.PULSE_SWING)
+            (ownerUuid, bit) -> petManager.emitOwnerPulse(ownerUuid, OwnerStateChannel.PULSE_SWING)
         );
         refreshOptionalHooks();
 
         registerDefaultInteractionHandlers();
-        this.eventLoops.startAll();
         this.petManager.startAutoSaveLoop();
         return true;
     }
@@ -241,7 +250,7 @@ public final class AetherPetsRuntime implements AetherPetsAPI.Provider {
         if (messageService != null) {
             messageService.setExternalPlaceholderBackend(extBackend);
         }
-        GuiItems.setExternalPlaceholderBackend(extBackend);
+        GuiItems.setExternalPlaceholderBackend(plugin, extBackend);
         if (!hooksCfg.parseExternalPlaceholders()) {
             ModularPlaceholderBridge.detachExternalEngine(plugin);
         }
@@ -259,7 +268,6 @@ public final class AetherPetsRuntime implements AetherPetsAPI.Provider {
     }
 
     public void restoreOnlinePlayers() {
-        viewerTracker.seedOnlinePlayers();
         for (Player online : Bukkit.getOnlinePlayers()) {
             petManager.loadUser(online).thenAccept(data -> {
                 if (data.enabled()) {
@@ -284,6 +292,9 @@ public final class AetherPetsRuntime implements AetherPetsAPI.Provider {
             ));
             if (menuHost != null) {
                 menuHost.reload();
+                for (String w : menuHost.registry().validateMenus()) {
+                    logger.warn("[MenuLint] {}", w);
+                }
             }
             PetMenuGui.invalidateCache();
             actionRegistry.applyCompiledCatalog(
@@ -306,12 +317,31 @@ public final class AetherPetsRuntime implements AetherPetsAPI.Provider {
         });
     }
 
+    public void refreshCustomContent() {
+        ITEM_FACTORY.clearCache();
+        PetMenuGui.invalidateCache();
+        petManager.applyPostReloadUpdates();
+    }
+
+    public void invalidatePlayerPlaceholders(@Nullable UUID playerId) {
+        if (placeholderBridge != null && playerId != null) {
+            placeholderBridge.invalidatePlayer(playerId, null);
+        }
+    }
+
     public void disable() {
+        if (unifiedPermissions != null) {
+            try {
+                unifiedPermissions.close();
+            } catch (Exception ignored) {
+            }
+            unifiedPermissions = null;
+        }
         unregisterPlaceholderHook();
         if (messageService != null) {
             messageService.setExternalPlaceholderBackend(null);
         }
-        GuiItems.setExternalPlaceholderBackend(null);
+        GuiItems.setExternalPlaceholderBackend(plugin, null);
         ModularPlaceholderBridge.detachExternalEngine(plugin);
         DeferredPluginHook.detachAll(plugin);
         PetMenuGui.invalidateCache();
@@ -320,9 +350,6 @@ public final class AetherPetsRuntime implements AetherPetsAPI.Provider {
         }
         if (petManager != null) {
             petManager.shutdown();
-        }
-        if (eventLoops != null) {
-            eventLoops.shutdownAll(2000L);
         }
         if (userStorage != null) {
             userStorage.close();
@@ -333,9 +360,6 @@ public final class AetherPetsRuntime implements AetherPetsAPI.Provider {
     }
 
     private void shutdownExecutors() {
-        if (eventLoops != null) {
-            eventLoops.shutdownAll(1000L);
-        }
         if (ioExecutor != null) {
             ioExecutor.shutdownAndAwait(2_000L);
         }
@@ -525,10 +549,6 @@ public final class AetherPetsRuntime implements AetherPetsAPI.Provider {
 
     public @Nullable DialogAdapter dialogAdapter() {
         return menuHost.dialogAdapter();
-    }
-
-    public ChatPromptManager chatPrompts() {
-        return menuHost.chatPrompts();
     }
 
     public AetherScheduler scheduler() {

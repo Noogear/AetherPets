@@ -58,6 +58,30 @@ public final class AetherPetsCommand {
     private final SpatialViewerTracker viewerTracker;
     private final PacketInteractionRouter<ActivePet> interactionRouter;
     private final AetherScheduler scheduler;
+    private volatile SuggestionIndex suggestionIndex;
+
+    private record SuggestionIndex(
+            long catalogRevision,
+            long actionRevision,
+            Map<String, Suggest.Item> pets,
+            Suggest.SuggestionIndex petItemsIndex,
+            Suggest.SuggestionIndex entitiesIndex,
+            Suggest.SuggestionIndex entityVariantsIndex,
+            Suggest.SuggestionIndex petsAndEntitiesIndex,
+            Suggest.SuggestionIndex petsAndVariantsIndex
+    ) {
+        List<Suggest.Item> petItems() {
+            return petItemsIndex.items();
+        }
+
+        List<Suggest.Item> entities(String remaining) {
+            return remaining.contains(":") ? entityVariantsIndex.items() : entitiesIndex.items();
+        }
+
+        List<Suggest.Item> entitiesAndPets(String remaining) {
+            return remaining.contains(":") ? petsAndVariantsIndex.items() : petsAndEntitiesIndex.items();
+        }
+    }
 
     public AetherPetsCommand(AetherPetsRuntime runtime) {
         this.runtime = runtime;
@@ -80,19 +104,16 @@ public final class AetherPetsCommand {
             Collection<PetDefinition> defs = (ctx.sender() instanceof Player p)
                 ? petManager.getUnlockedDefinitions(p)
                 : petManager.getDefinitions();
-            return defs.stream().map(d -> Suggest.item(d.id(), messages.deserialize(d.displayName()))).toList();
+            SuggestionIndex index = suggestions();
+            return defs.stream().map(definition -> index.pets().get(definition.id())).filter(Objects::nonNull).toList();
         }));
-        commands.types().register(PetDefinition.class, ArgumentTypeAdapter.wordBuilder(PetDefinition.class)
-            .parseOptional(petManager::getDefinition)
-            .suggestItems(ctx -> petManager.getDefinitions().stream()
-                .map(d -> Suggest.item(d.id(), messages.deserialize(d.displayName())))
-                .toList())
-            .onInvalidKey("pet.not-found", "pet")
-            .build());
+        commands.types().register(PetDefinition.class, ArgumentTypeAdapter.greedy(PetDefinition.class,
+            petManager::getDefinition, SuggestionSource.sync(ctx -> suggestions().petItems()),
+            (catalog, locale, raw) -> catalog.render(locale, "pet.not-found", com.aether.text.TagArgs.of("pet", raw))));
         commands.types().registerSuggester("entity_or_pet", (ctx, rem) ->
             java.util.concurrent.CompletableFuture.completedFuture(collectEntityAndPetSuggestions(rem)));
         commands.types().registerSuggester("supported_entities", (ctx, rem) ->
-            java.util.concurrent.CompletableFuture.completedFuture(collectSupportedEntitySuggestions(rem)));
+            java.util.concurrent.CompletableFuture.completedFuture(suggestions().entities(rem)));
         commands.types().registerSuggester("test_actions", (ctx, rem) ->
             java.util.concurrent.CompletableFuture.completedFuture(collectActionsForEntity(ctx.arg("entity"))));
         commands.types().registerSuggester("sender_actions", (ctx, rem) ->
@@ -550,7 +571,17 @@ public final class AetherPetsCommand {
         });
     }
 
-    private List<Suggest.Item> collectSupportedEntitySuggestions(String rem) {
+    private SuggestionIndex suggestions() {
+        long catalogRevision = runtime.pluginConfig().catalogRevision();
+        long actionRevision = actionRegistry instanceof ActionRegistryImpl impl ? impl.revision() : 0;
+        SuggestionIndex cached = suggestionIndex;
+        if (cached != null && cached.catalogRevision() == catalogRevision && cached.actionRevision() == actionRevision) {
+            return cached;
+        }
+        Map<String, Suggest.Item> pets = new LinkedHashMap<>();
+        for (PetDefinition definition : petManager.getDefinitions()) {
+            pets.put(definition.id(), Suggest.item(definition.id(), messages.deserialize(definition.displayName())));
+        }
         TreeSet<String> names = new TreeSet<>();
         for (EntityType type : runtime.eyeHeightRegistry().registeredEntities()) {
             if (runtime.schemaRegistry().isEntitySupported(type)) {
@@ -564,23 +595,35 @@ public final class AetherPetsCommand {
                 }
             }
         }
-        List<Suggest.Item> out = new ArrayList<>(names.size());
-        for (String name : names) {
-            out.add(Suggest.item(name));
-            if (rem.contains(":")) {
-                out.add(Suggest.item(name + ":baby"));
-            }
+        List<Suggest.Item> petList = List.copyOf(pets.values());
+        List<Suggest.Item> entities = names.stream().map(Suggest::item).toList();
+        List<Suggest.Item> variants = new ArrayList<>(2 * entities.size());
+        for (Suggest.Item item : entities) {
+            variants.add(item);
+            variants.add(Suggest.item(item.value() + ":baby"));
         }
-        return out;
+        List<Suggest.Item> petsAndEntities = new ArrayList<>(petList.size() + entities.size());
+        petsAndEntities.addAll(petList);
+        petsAndEntities.addAll(entities);
+        List<Suggest.Item> petsAndVariants = new ArrayList<>(petList.size() + variants.size());
+        petsAndVariants.addAll(petList);
+        petsAndVariants.addAll(variants);
+        var index = new SuggestionIndex(
+                catalogRevision,
+                actionRevision,
+                Map.copyOf(pets),
+                Suggest.SuggestionIndex.ofItems(petList),
+                Suggest.SuggestionIndex.ofItems(entities),
+                Suggest.SuggestionIndex.ofItems(variants),
+                Suggest.SuggestionIndex.ofItems(petsAndEntities),
+                Suggest.SuggestionIndex.ofItems(petsAndVariants)
+        );
+        suggestionIndex = index;
+        return index;
     }
 
-    private List<Suggest.Item> collectEntityAndPetSuggestions(String rem) {
-        List<Suggest.Item> out = new ArrayList<>();
-        for (PetDefinition def : petManager.getDefinitions()) {
-            out.add(Suggest.item(def.id(), messages.deserialize(def.displayName())));
-        }
-        out.addAll(collectSupportedEntitySuggestions(rem));
-        return out;
+    private List<Suggest.Item> collectEntityAndPetSuggestions(String remaining) {
+        return suggestions().entitiesAndPets(remaining);
     }
 
     private List<Suggest.Item> collectActionsForEntity(@Nullable String rawEntity) {

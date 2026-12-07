@@ -9,7 +9,6 @@ import com.aether.packet.EntityIdAllocator;
 
 import com.aether.pets.api.math.Vec3;
 import com.aether.pets.config.MainConfig;
-import com.github.retrooper.packetevents.manager.server.ServerVersion;
 import com.github.retrooper.packetevents.protocol.component.builtin.item.ItemSwingAnimation;
 import com.github.retrooper.packetevents.protocol.entity.type.EntityType;
 import com.github.retrooper.packetevents.protocol.entity.type.EntityTypes;
@@ -86,7 +85,7 @@ public final class VirtualEntityGroup {
         this.primary = new VirtualEntity(
             idAllocator.nextEntityId(),
             UUID.randomUUID(),
-            primaryType,
+            primaryType == EntityTypes.PLAYER ? EntityTypes.MANNEQUIN : primaryType,
             schema,
             perf.moveEpsilonSq(),
             perf.rotationEpsilon(),
@@ -135,7 +134,7 @@ public final class VirtualEntityGroup {
             newlyCreated = true;
         }
 
-        nametag.metadata().setTextDisplayBillboard(style.billboard().ordinalByte());
+        nametag.metadata().setDisplayBillboard(style.billboard().ordinalByte());
         nametag.metadata().setTextDisplayStyle(
             style.lineWidth(),
             style.backgroundArgb(),
@@ -225,15 +224,6 @@ public final class VirtualEntityGroup {
 
         dispatcher.writeAtomicBundle(user, spawnScratch);
 
-        PacketWrapper<?> removeInfo = primary.buildDelayedPlayerInfoRemove();
-        if (removeInfo != null && scheduleDelayedRemoval != null) {
-            scheduleDelayedRemoval.accept(() -> {
-                User activeUser = viewerUsers.get(viewerUuid);
-                if (activeUser != null) {
-                    dispatcher.writeOrSend(activeUser, removeInfo);
-                }
-            });
-        }
     }
 
     public void removeViewer(UUID viewerUuid) {
@@ -315,7 +305,7 @@ public final class VirtualEntityGroup {
 
     public void sendAnimation(WrapperPlayServerEntityAnimation.EntityAnimationType type) {
         if (!viewerUsers.isEmpty() && type != null) {
-            PacketWrapper<?> packet = buildAnimationPacket(primary.entityId(), type, schema.serverVersion());
+            PacketWrapper<?> packet = buildAnimationPacket(primary.entityId(), type);
             dispatcher.broadcastSharedPacket(viewerUsers.values(), packet);
         }
     }
@@ -327,19 +317,16 @@ public final class VirtualEntityGroup {
      */
     public static PacketWrapper<?> buildAnimationPacket(
         int entityId,
-        WrapperPlayServerEntityAnimation.EntityAnimationType type,
-        ServerVersion serverVersion
+        WrapperPlayServerEntityAnimation.EntityAnimationType type
     ) {
         if (type == WrapperPlayServerEntityAnimation.EntityAnimationType.HURT) {
             return new WrapperPlayServerHurtAnimation(entityId, 0.0f);
         }
-        if (serverVersion != null && serverVersion.isNewerThanOrEquals(ServerVersion.V_26_3)) {
-            if (type == WrapperPlayServerEntityAnimation.EntityAnimationType.SWING_MAIN_ARM) {
-                return new WrapperPlayServerSwingAnimation(entityId, InteractionHand.MAIN_HAND, DEFAULT_SWING_ANIMATION);
-            }
-            if (type == WrapperPlayServerEntityAnimation.EntityAnimationType.SWING_OFF_HAND) {
-                return new WrapperPlayServerSwingAnimation(entityId, InteractionHand.OFF_HAND, DEFAULT_SWING_ANIMATION);
-            }
+        if (type == WrapperPlayServerEntityAnimation.EntityAnimationType.SWING_MAIN_ARM) {
+            return new WrapperPlayServerSwingAnimation(entityId, InteractionHand.MAIN_HAND, DEFAULT_SWING_ANIMATION);
+        }
+        if (type == WrapperPlayServerEntityAnimation.EntityAnimationType.SWING_OFF_HAND) {
+            return new WrapperPlayServerSwingAnimation(entityId, InteractionHand.OFF_HAND, DEFAULT_SWING_ANIMATION);
         }
         return new WrapperPlayServerEntityAnimation(entityId, type);
     }
@@ -392,7 +379,7 @@ public final class VirtualEntityGroup {
     }
 
     public void refreshPlayerProfile(UserProfile profile) {
-        if (!primary.entityType().equals(EntityTypes.PLAYER)) {
+        if (!primary.entityType().equals(EntityTypes.MANNEQUIN)) {
             return;
         }
         primary.setPlayerProfile(profile);
