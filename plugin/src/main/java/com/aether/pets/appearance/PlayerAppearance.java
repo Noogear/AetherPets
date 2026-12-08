@@ -1,6 +1,6 @@
 package com.aether.pets.appearance;
 
-import com.aether.packet.MetadataWriter;
+import com.aether.packet.MetadataContainer;
 
 import com.aether.item.GuiItemSpec;
 import com.aether.hook.skin.SkinSource;
@@ -89,7 +89,7 @@ public final class PlayerAppearance implements PetAppearance {
     }
 
     @Override
-    public void applyInitialState(MetadataWriter writer, Player owner) {
+    public void applyInitialState(MetadataContainer writer, Player owner) {
         writer.setSilent(true);
         writer.setNoGravity(true);
         writer.setPlayerSkinParts(ALL_SKIN_LAYERS);
@@ -99,7 +99,7 @@ public final class PlayerAppearance implements PetAppearance {
     }
 
     @Override
-    public void applyPose(MetadataWriter writer, EntityPose pose) {
+    public void applyPose(MetadataContainer writer, EntityPose pose) {
         if (pose == null) {
             return;
         }
@@ -123,7 +123,7 @@ public final class PlayerAppearance implements PetAppearance {
             if (skinService != null) {
                 Optional<ResolvedSkin> resolved = skinService.resolveMirror(owner);
                 if (resolved.isPresent()) {
-                    properties = List.of(com.aether.packet.PacketSkinBridge.toTextureProperty(resolved.get()));
+                    properties = List.of(com.aether.packet.PacketItemFactory.toTextureProperty(resolved.get()));
                 }
             } else {
                 User user = PacketEvents.getAPI().getPlayerManager().getUser(owner);
@@ -136,7 +136,7 @@ public final class PlayerAppearance implements PetAppearance {
         } else if (skin instanceof SkinSource.Named named && skinService != null) {
             Optional<ResolvedSkin> cached = skinService.getCachedNamed(named.identifier());
             if (cached.isPresent()) {
-                properties = List.of(com.aether.packet.PacketSkinBridge.toTextureProperty(cached.get()));
+                properties = List.of(com.aether.packet.PacketItemFactory.toTextureProperty(cached.get()));
             }
         }
         return new UserProfile(entityUuid, "", properties);

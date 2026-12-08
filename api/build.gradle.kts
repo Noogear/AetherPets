@@ -6,7 +6,7 @@ dependencies {
     api(platform(libs.aether.bom))
     api(libs.aether.packet)
     api(libs.aether.item)
-    api(libs.aether.hook)
+    api(libs.aether.text)
     compileOnly(libs.paper.api)
     compileOnly(libs.packetevents.spigot)
 

@@ -3,7 +3,7 @@ package com.aether.pets.api.appearance;
 import com.aether.item.GuiItemSpec;
 import com.aether.hook.skin.SkinSource;
 
-import com.aether.packet.MetadataWriter;
+import com.aether.packet.MetadataContainer;
 
 import com.github.retrooper.packetevents.protocol.entity.pose.EntityPose;
 import com.github.retrooper.packetevents.protocol.entity.type.EntityType;
@@ -33,9 +33,9 @@ public interface PetAppearance {
 
     Map<EquipmentSlot, GuiItemSpec> equipment();
 
-    void applyInitialState(MetadataWriter writer, Player owner);
+    void applyInitialState(MetadataContainer writer, Player owner);
 
-    default void applyPose(MetadataWriter writer, EntityPose pose) {
+    default void applyPose(MetadataContainer writer, EntityPose pose) {
         writer.setPose(pose);
     }
 

@@ -124,7 +124,7 @@ public final class NamedTraitRegistry {
             }
 
             @Override
-            public void apply(com.aether.packet.MetadataWriter writer, EntityType entityType) {
+            public void apply(com.aether.packet.MetadataContainer writer, EntityType entityType) {
                 if (entityType == null || set.contains(entityType)) {
                     trait.apply(writer, entityType);
                 }

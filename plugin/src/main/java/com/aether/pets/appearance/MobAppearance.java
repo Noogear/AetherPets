@@ -1,6 +1,6 @@
 package com.aether.pets.appearance;
 
-import com.aether.packet.MetadataWriter;
+import com.aether.packet.MetadataContainer;
 
 import com.aether.item.GuiItemSpec;
 import com.aether.hook.skin.SkinSource;
@@ -91,7 +91,7 @@ public class MobAppearance implements PetAppearance {
     }
 
     @Override
-    public void applyInitialState(MetadataWriter writer, Player owner) {
+    public void applyInitialState(MetadataContainer writer, Player owner) {
         writer.setSilent(true);
         writer.setNoGravity(true);
         writer.setInvisible(!visible);
@@ -104,7 +104,7 @@ public class MobAppearance implements PetAppearance {
     }
 
     @Override
-    public void applyPose(MetadataWriter writer, EntityPose pose) {
+    public void applyPose(MetadataContainer writer, EntityPose pose) {
         if (pose == null) {
             return;
         }

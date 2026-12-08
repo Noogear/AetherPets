@@ -333,7 +333,7 @@ public final class ActivePetImpl implements ActivePet {
                 runtime.skinService().resolveByNameAsync(named.identifier()).thenAccept(resolvedOpt ->
                     resolvedOpt.ifPresent(resolved -> eventLoop.execute(() -> {
                         if (spawned.get()) {
-                            UserProfile nextProfile = com.aether.packet.PacketSkinBridge.buildUserProfile(
+                            UserProfile nextProfile = com.aether.packet.PacketItemFactory.buildUserProfile(
                                 entityGroup.primary().uuid(),
                                 resolved
                             );
@@ -386,7 +386,7 @@ public final class ActivePetImpl implements ActivePet {
             runtime.skinService().resolveMirror(owner).ifPresent(resolved ->
                 eventLoop.execute(() -> {
                     if (spawned.get()) {
-                        UserProfile nextProfile = com.aether.packet.PacketSkinBridge.buildUserProfile(
+                        UserProfile nextProfile = com.aether.packet.PacketItemFactory.buildUserProfile(
                             entityGroup.primary().uuid(),
                             resolved
                         );

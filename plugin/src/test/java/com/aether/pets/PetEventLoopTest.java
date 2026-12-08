@@ -6,7 +6,6 @@ import com.aether.packet.PacketDispatcher;
 import com.aether.pets.runtime.OwnerStateChannel;
 import com.aether.loop.ShardedEventLoop;
 import com.aether.loop.ShardedEventLoopGroup;
-import com.aether.loop.TickWheel;
 import com.aether.pets.runtime.VoxelPassabilityMask;
 import com.github.retrooper.packetevents.netty.buffer.ByteBufHelper;
 import com.github.retrooper.packetevents.protocol.player.ClientVersion;
@@ -96,33 +95,6 @@ class PetEventLoopTest {
     }
 
     @Test
-    void tickWheelHandlesMultiRoundLookaheadCancellationAndAdvanceBy() {
-        TickWheel wheel = new TickWheel();
-        assertEquals(Long.MAX_VALUE, wheel.ticksUntilNextDue());
-
-        AtomicInteger shortHits = new AtomicInteger();
-        AtomicInteger longHits = new AtomicInteger();
-        AtomicInteger cancelledHits = new AtomicInteger();
-
-        wheel.schedule(shortHits::incrementAndGet, 5L);
-        wheel.schedule(longHits::incrementAndGet, 300L);
-        TickWheel.TimerHandle cancelled = wheel.schedule(cancelledHits::incrementAndGet, 10L);
-        cancelled.cancel();
-
-        assertEquals(5L, wheel.ticksUntilNextDue());
-        wheel.advanceBy(5L, Throwable::printStackTrace);
-        assertEquals(1, shortHits.get());
-        assertEquals(0, longHits.get());
-
-        // Remaining task is 295 ticks away (multi-round > 256)
-        assertEquals(295L, wheel.ticksUntilNextDue());
-        wheel.advanceBy(295L, Throwable::printStackTrace);
-        assertEquals(1, longHits.get());
-        assertEquals(0, cancelledHits.get());
-        assertTrue(wheel.isEmpty());
-    }
-
-    @Test
     void shardedEventLoopGroupAutoSizesBalancesLoadAndStaggersPhases() {
         int autoCount = ShardedEventLoopGroup.resolveWorkerCount(0);
         assertTrue(autoCount >= 1 && autoCount <= 4);
@@ -139,26 +111,15 @@ class PetEventLoopTest {
             assertEquals(expectedPhase, group.shardAt(s).phaseOffsetNanos());
         }
 
-        int totalOwners = expectedWorkers * 2;
-        List<UUID> owners = new ArrayList<>();
-        for (int i = 0; i < totalOwners; i++) {
-            UUID id = UUID.randomUUID();
-            owners.add(id);
-            ShardedEventLoop assigned = group.assignShard(id);
-            assertSame(assigned, group.shardFor(id));
-            assertSame(assigned, group.assignShard(id));
+        UUID owner = UUID.randomUUID();
+        assertSame(group.spatialShard(owner), group.spatialShard(owner));
+        for (int i = 0; i < expectedWorkers * 2; i++) {
+            group.assignLeastLoaded();
         }
-
         for (int s = 0; s < expectedWorkers; s++) {
             assertEquals(2, group.shardAt(s).assignedLoad());
         }
-
-        for (UUID id : owners) {
-            group.releaseShard(id);
-        }
-        for (int s = 0; s < expectedWorkers; s++) {
-            assertEquals(0, group.shardAt(s).assignedLoad());
-        }
+        group.close();
     }
 
     @Test
@@ -189,7 +150,7 @@ class PetEventLoopTest {
             new com.github.retrooper.packetevents.util.Vector3d(0, 64, 0), 0f, 0f, 0f, 0, java.util.Optional.empty());
         var headLook = new WrapperPlayServerEntityHeadLook(77, 45f);
 
-        int flushed = dispatcher.runInFrame(dispatcher.createFrameBuffer(), () -> {
+        int flushed = dispatcher.runInFrame(() -> {
             dispatcher.writeAtomicBundle(first, List.of(spawn, headLook));
             assertEquals(4, writtenPackets.size());
             assertInstanceOf(WrapperPlayServerBundle.class, writtenPackets.get(0));

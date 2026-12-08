@@ -1,6 +1,6 @@
 package com.aether.pets.appearance;
 
-import com.aether.packet.MetadataWriter;
+import com.aether.packet.MetadataContainer;
 
 import com.aether.item.GuiItemSpec;
 import com.aether.hook.skin.SkinSource;
@@ -94,7 +94,7 @@ public final class ArmorStandAppearance implements PetAppearance {
     }
 
     @Override
-    public void applyInitialState(MetadataWriter writer, Player owner) {
+    public void applyInitialState(MetadataContainer writer, Player owner) {
         writer.setSilent(true);
         writer.setNoGravity(true);
         writer.setInvisible(!visible);
@@ -106,7 +106,7 @@ public final class ArmorStandAppearance implements PetAppearance {
     }
 
     @Override
-    public void applyPose(MetadataWriter writer, EntityPose pose) {
+    public void applyPose(MetadataContainer writer, EntityPose pose) {
         if (pose == EntityPose.CROUCHING) {
             applyPreset(writer, posePresets.crouching());
         } else if (pose == EntityPose.SITTING) {
@@ -118,11 +118,11 @@ public final class ArmorStandAppearance implements PetAppearance {
         }
     }
 
-    private void applyDefaultLimbs(MetadataWriter writer) {
+    private void applyDefaultLimbs(MetadataContainer writer) {
         applyPreset(writer, posePresets.standing());
     }
 
-    private static void applyPreset(MetadataWriter writer, MainConfig.ArmorStandPosePreset preset) {
+    private static void applyPreset(MetadataContainer writer, MainConfig.ArmorStandPosePreset preset) {
         Vec3 h = preset.head();
         Vec3 b = preset.body();
         Vec3 la = preset.leftArm();

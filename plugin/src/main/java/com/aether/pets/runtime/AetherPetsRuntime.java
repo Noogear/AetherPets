@@ -8,7 +8,7 @@ import com.aether.config.core.AetherDataLayout;
 import com.aether.config.core.ConfigManager;
 import com.aether.config.core.ReloadResult;
 import com.aether.config.paper.PaperDiagnostics;
-import com.aether.prompt.DialogAdapter;
+import com.aether.dialog.DialogPresenter;
 import com.aether.gui.menu.DeclarativeMenuHost;
 import com.aether.gui.menu.MenuRegistry;
 import com.aether.pets.action.ActionRegistryImpl;
@@ -494,7 +494,7 @@ public final class AetherPetsRuntime implements AetherPetsAPI.Provider {
         return menuHost.registry();
     }
 
-    public @Nullable DialogAdapter dialogAdapter() {
+    public @Nullable DialogPresenter dialogAdapter() {
         return menuHost.dialogAdapter();
     }
 

@@ -1,7 +1,7 @@
 package com.aether.pets.appearance;
 
 import com.aether.pets.api.appearance.MetadataTrait;
-import com.aether.packet.MetadataWriter;
+import com.aether.packet.MetadataContainer;
 import com.github.retrooper.packetevents.protocol.entity.data.EntityDataType;
 import com.github.retrooper.packetevents.protocol.entity.data.EntityDataTypes;
 import com.github.retrooper.packetevents.protocol.entity.pose.EntityPose;
@@ -25,7 +25,7 @@ public final class TraitLibrary {
             }
 
             @Override
-            public void apply(MetadataWriter writer, EntityType entityType) {
+            public void apply(MetadataContainer writer, EntityType entityType) {
                 writer.setInvisible(invisible);
             }
         };
@@ -39,7 +39,7 @@ public final class TraitLibrary {
             }
 
             @Override
-            public void apply(MetadataWriter writer, EntityType entityType) {
+            public void apply(MetadataContainer writer, EntityType entityType) {
                 writer.setGlowing(glowing);
             }
         };
@@ -53,7 +53,7 @@ public final class TraitLibrary {
             }
 
             @Override
-            public void apply(MetadataWriter writer, EntityType entityType) {
+            public void apply(MetadataContainer writer, EntityType entityType) {
                 int index = EntityCapabilities.babyMetadataIndex(entityType);
                 if (index >= 0) {
                     writer.setCustomRaw(index, EntityDataTypes.BOOLEAN, baby);
@@ -70,7 +70,7 @@ public final class TraitLibrary {
             }
 
             @Override
-            public void apply(MetadataWriter writer, EntityType entityType) {
+            public void apply(MetadataContainer writer, EntityType entityType) {
                 writer.setElytraFlying(flying);
             }
         };
@@ -84,7 +84,7 @@ public final class TraitLibrary {
             }
 
             @Override
-            public void apply(MetadataWriter writer, EntityType entityType) {
+            public void apply(MetadataContainer writer, EntityType entityType) {
                 writer.setTamed(tamed);
             }
         };
@@ -98,7 +98,7 @@ public final class TraitLibrary {
             }
 
             @Override
-            public void apply(MetadataWriter writer, EntityType entityType) {
+            public void apply(MetadataContainer writer, EntityType entityType) {
                 writer.setSitting(sitting);
             }
         };
@@ -112,7 +112,7 @@ public final class TraitLibrary {
             }
 
             @Override
-            public void apply(MetadataWriter writer, EntityType entityType) {
+            public void apply(MetadataContainer writer, EntityType entityType) {
                 writer.setPose(pose);
             }
         };
@@ -126,7 +126,7 @@ public final class TraitLibrary {
             }
 
             @Override
-            public void apply(MetadataWriter writer, EntityType entityType) {
+            public void apply(MetadataContainer writer, EntityType entityType) {
                 writer.setSlimeSize(size);
             }
         };
@@ -140,7 +140,7 @@ public final class TraitLibrary {
             }
 
             @Override
-            public void apply(MetadataWriter writer, EntityType entityType) {
+            public void apply(MetadataContainer writer, EntityType entityType) {
                 writer.setArmadilloState(stateName);
             }
         };
@@ -160,7 +160,7 @@ public final class TraitLibrary {
             }
 
             @Override
-            public void apply(MetadataWriter writer, EntityType entityType) {
+            public void apply(MetadataContainer writer, EntityType entityType) {
                 writer.setArmorStandHeadRotation(headX, headY, headZ);
                 writer.setArmorStandLeftArmRotation(leftArmX, leftArmY, leftArmZ);
                 writer.setArmorStandRightArmRotation(rightArmX, rightArmY, rightArmZ);
@@ -178,13 +178,13 @@ public final class TraitLibrary {
             }
 
             @Override
-            public void apply(MetadataWriter writer, EntityType entityType) {
+            public void apply(MetadataContainer writer, EntityType entityType) {
                 writer.setCustomRaw(index, type, value);
             }
         };
     }
 
-    public static MetadataTrait custom(String traitId, Consumer<MetadataWriter> applier) {
+    public static MetadataTrait custom(String traitId, Consumer<MetadataContainer> applier) {
         return new MetadataTrait() {
             @Override
             public String id() {
@@ -192,7 +192,7 @@ public final class TraitLibrary {
             }
 
             @Override
-            public void apply(MetadataWriter writer, EntityType entityType) {
+            public void apply(MetadataContainer writer, EntityType entityType) {
                 applier.accept(writer);
             }
         };

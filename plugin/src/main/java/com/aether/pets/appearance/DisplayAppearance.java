@@ -2,7 +2,7 @@ package com.aether.pets.appearance;
 
 import com.aether.pets.runtime.AetherPetsRuntime;
 
-import com.aether.packet.MetadataWriter;
+import com.aether.packet.MetadataContainer;
 
 import com.aether.item.GuiItemSpec;
 import com.aether.hook.skin.SkinSource;
@@ -94,7 +94,7 @@ public final class DisplayAppearance implements PetAppearance {
     }
 
     @Override
-    public void applyInitialState(MetadataWriter writer, Player owner) {
+    public void applyInitialState(MetadataContainer writer, Player owner) {
         writer.setSilent(true);
         writer.setNoGravity(true);
         float s = (float) scale;
@@ -114,7 +114,7 @@ public final class DisplayAppearance implements PetAppearance {
     }
 
     @Override
-    public void applyPose(MetadataWriter writer, EntityPose pose) {
+    public void applyPose(MetadataContainer writer, EntityPose pose) {
         // Display entities do not have skeletal poses; ignore safely.
     }
 
