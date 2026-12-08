@@ -111,4 +111,28 @@ class SqlUserStorageTest {
             io.shutdownAndAwait(2_000L);
         }
     }
+
+    @Test
+    void char36UuidModeRoundTripsEquipmentCodec(@TempDir Path tempDir) {
+        DatabaseConfig settings = new DatabaseConfig(
+                "SQLITE", "data/pets-char36.db", "127.0.0.1", 3306, "sqlite", "root", "", "aetherpets_",
+                false, true, 1, 1200L, 5000L, 600_000L, 300_000L, 0L, -1, 0L,
+                "WAL", 5000, java.util.Map.of(), "", "CHAR_36"
+        );
+        BackgroundIoExecutor io = new BackgroundIoExecutor("AetherPets-Char36");
+        SqlUserStorage storage = new SqlUserStorage(tempDir.toFile(), settings, io);
+        try {
+            storage.init().join();
+            UUID uuid = UUID.randomUUID();
+            UserPetData data = new UserPetData(uuid, "CharTester", "fox", true, "Foxy", true, false);
+            data.setCustomEquipment("HEAD", "ITEM_B64");
+            storage.save(data).join();
+            UserPetData loaded = storage.load(uuid, "allay").join();
+            assertEquals("CharTester", loaded.username());
+            assertEquals("ITEM_B64", loaded.customEquipment("HEAD"));
+        } finally {
+            storage.close();
+            io.shutdownAndAwait(2_000L);
+        }
+    }
 }
