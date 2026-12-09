@@ -22,7 +22,8 @@ public final class SqlUserStorage implements UserStorage {
     private final Executor ioExecutor;
 
     public SqlUserStorage(File dataFolder, DatabaseConfig settings, Executor ioExecutor) {
-        this.database = AetherDatabase.builder(dataFolder.toPath(), settings.withDefaultPrefix("aetherpets_"))
+        this.database = AetherDatabase.builder(dataFolder.toPath(),
+                settings.withDefaultPrefix("aetherpets_").withSqliteForeignKeys(false))
                 .poolName("AetherPetsPool").build();
         this.users = database.repo(UserPetRowTable.INSTANCE);
         this.ioExecutor = Objects.requireNonNull(ioExecutor);
@@ -57,7 +58,7 @@ public final class SqlUserStorage implements UserStorage {
 
     @Override
     public CompletableFuture<Void> save(UserPetData data) {
-        return users.upsertAsync(UserPetRow.from(data)).thenApply(ignored -> null);
+        return users.upsertGroupedAsync(UserPetRow.from(data)).thenApply(ignored -> null);
     }
 
     @Override
@@ -65,7 +66,7 @@ public final class SqlUserStorage implements UserStorage {
         if (batch == null || batch.isEmpty()) {
             return CompletableFuture.completedFuture(null);
         }
-        return users.upsertBatchAsync(batch.stream().filter(Objects::nonNull).map(UserPetRow::from).toList());
+        return users.upsertBatchAsyncOwned(batch.stream().filter(Objects::nonNull).map(UserPetRow::from).toList());
     }
 
     @Override

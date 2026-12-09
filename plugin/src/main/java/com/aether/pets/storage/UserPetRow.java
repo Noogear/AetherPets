@@ -18,7 +18,7 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.UUID;
 
-@Table("users")
+@Table(value = "users", withoutRowId = true)
 record UserPetRow(
         @Id UUID uuid,
         @Column(length = 32) String username,
