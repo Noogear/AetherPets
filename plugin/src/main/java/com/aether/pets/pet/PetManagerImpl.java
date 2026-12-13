@@ -10,6 +10,7 @@ import com.aether.pets.api.pet.UserPetData;
 import com.aether.pets.appearance.AppearanceRegistryImpl;
 import com.aether.pets.config.PluginConfig;
 import com.aether.pets.runtime.AetherPetsRuntime;
+import com.aether.runtime.PlayerSessionFence;
 import com.github.retrooper.packetevents.protocol.entity.type.EntityType;
 import org.bukkit.Bukkit;
 import org.bukkit.entity.Player;
@@ -35,7 +36,7 @@ public final class PetManagerImpl implements PetManager {
     private final ConcurrentHashMap<UUID, ActivePetImpl> activePets = new ConcurrentHashMap<>();
     private final ConcurrentHashMap<UUID, Long> lastCombatMillis = new ConcurrentHashMap<>();
     private final PetUserWrites writes = new PetUserWrites();
-    private final ConcurrentHashMap<UUID, Object> sessions = new ConcurrentHashMap<>();
+    private final PlayerSessionFence sessionFence = new PlayerSessionFence();
     private final PetNicknameService nicknameService;
     private final PetPreviewController previewController;
     private volatile boolean stopping;
@@ -79,25 +80,37 @@ public final class PetManagerImpl implements PetManager {
 
     public CompletableFuture<UserPetData> loadUser(Player player) {
         UUID id = player.getUniqueId();
-        Object session = new Object();
-        sessions.put(id, session);
+        PlayerSessionFence.Claim claim = sessionFence.claim(id);
         var settings = runtime.pluginConfig().settings();
         var result = new CompletableFuture<UserPetData>();
         var pending = writes.latest(id);
-        var load = pending != null ? CompletableFuture.completedFuture(pending) : runtime.userStorage()
-            .load(id, settings.defaultPet(), settings.defaultEnabled(), settings.defaultNicknameVisible());
+        var load = pending != null
+            ? CompletableFuture.completedFuture(pending)
+            : claim.waitBeforeLoad().thenCompose(_ -> {
+                if (stopping || !sessionFence.isCurrent(id, claim.epoch())) {
+                    return CompletableFuture.failedFuture(new java.util.concurrent.CancellationException());
+                }
+                var latest = writes.latest(id);
+                return latest != null ? CompletableFuture.completedFuture(latest) : runtime.userStorage()
+                    .load(id, settings.defaultPet(), settings.defaultEnabled(), settings.defaultNicknameVisible());
+            });
         load.whenComplete((data, failure) -> {
             if (failure != null) {
-                result.completeExceptionally(failure);
+                if (failure instanceof java.util.concurrent.CancellationException
+                        || failure.getCause() instanceof java.util.concurrent.CancellationException) {
+                    result.cancel(false);
+                } else {
+                    result.completeExceptionally(failure);
+                }
                 return;
             }
-            if (stopping || sessions.get(id) != session) {
+            if (stopping || !sessionFence.isCurrent(id, claim.epoch())) {
                 result.cancel(false);
                 return;
             }
             try {
                 var scheduled = runtime.scheduler().runForEntityLater(player, () -> {
-                    if (!player.isOnline() || stopping || !sessions.remove(id, session)) {
+                    if (!player.isOnline() || stopping || !sessionFence.isCurrent(id, claim.epoch())) {
                         result.cancel(false);
                         return;
                     }
@@ -113,19 +126,23 @@ public final class PetManagerImpl implements PetManager {
                 result.completeExceptionally(error);
             }
         });
-        return result.whenComplete((_, _) -> sessions.remove(id, session));
+        return result;
     }
 
     public void unloadUser(UUID uuid) {
-        sessions.remove(uuid);
         despawnPet(uuid);
         nicknameService.clearCooldown(uuid);
         lastCombatMillis.remove(uuid);
         UserPetData removed = userCache.remove(uuid);
         if (removed != null) {
-            writes.saveOne(runtime.userStorage(), removed).whenComplete((_, failure) -> {
-                if (failure != null) runtime.logger().warn("Pet save failed for {}, queued for retry", uuid, failure);
-            });
+            CompletableFuture<Void> save = writes.saveOne(runtime.userStorage(), removed)
+                .whenComplete((_, failure) -> {
+                    if (failure != null) runtime.logger().warn("Pet save failed for {}, queued for retry", uuid, failure);
+                })
+                .thenAccept(_ -> {});
+            sessionFence.release(uuid, save);
+        } else {
+            sessionFence.invalidate(uuid);
         }
     }
 
@@ -506,7 +523,7 @@ public final class PetManagerImpl implements PetManager {
 
     public void shutdown() {
         stopping = true;
-        sessions.clear();
+        sessionFence.clear();
         autoSaveGeneration.incrementAndGet();
         for (ActivePetImpl pet : List.copyOf(activePets.values())) {
             pet.despawn();
