@@ -3,7 +3,7 @@ package com.aether.pets.gui;
 import com.aether.config.paper.MessageBundle;
 import com.aether.gui.dialog.InteractionPromptService.TextPromptSpec;
 import com.aether.gui.menu.ActionContext;
-import com.aether.gui.menu.ActionResult;
+import com.aether.action.ActionResult;
 import com.aether.gui.menu.ContextKey;
 import com.aether.gui.menu.EntryData;
 import com.aether.gui.menu.MenuDataSource;
@@ -94,7 +94,7 @@ public final class PetMenuGui {
                     }, null);
                 }
             });
-            return ActionResult.OK;
+            return ActionResult.CONTINUE;
         };
 
         Function<ActionContext, ActionResult> toggleEnabled = ctx -> {
@@ -104,7 +104,7 @@ public final class PetMenuGui {
             runtime.petManagerImpl().setEnabled(viewer, !current);
             runtime.markMenuViewerDirty(viewer.getUniqueId());
             runtime.invalidatePlayerPlaceholders(viewer.getUniqueId());
-            return ActionResult.OK;
+            return ActionResult.CONTINUE;
         };
 
         Function<ActionContext, ActionResult> toggleRandom = ctx -> {
@@ -118,7 +118,7 @@ public final class PetMenuGui {
             runtime.petManagerImpl().setRandomOnRespawn(viewer, !current);
             runtime.markMenuViewerDirty(viewer.getUniqueId());
             runtime.invalidatePlayerPlaceholders(viewer.getUniqueId());
-            return ActionResult.OK;
+            return ActionResult.CONTINUE;
         };
 
         Function<ActionContext, ActionResult> renamePet = ctx -> {
@@ -128,7 +128,7 @@ public final class PetMenuGui {
                 return ActionResult.FAIL;
             }
             openRenamePrompt(ctx.window(), runtime, viewer);
-            return ActionResult.OK;
+            return ActionResult.CONTINUE;
         };
 
         Function<ActionContext, ActionResult> toggleNickname = ctx -> {
@@ -142,7 +142,7 @@ public final class PetMenuGui {
             runtime.petManagerImpl().setNicknameVisible(viewer, !vis);
             runtime.markMenuViewerDirty(viewer.getUniqueId());
             runtime.invalidatePlayerPlaceholders(viewer.getUniqueId());
-            return ActionResult.OK;
+            return ActionResult.CONTINUE;
         };
 
         registry.registerAction("pet:switch", switchPet, PET_ID);

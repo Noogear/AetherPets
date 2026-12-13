@@ -17,7 +17,7 @@ import com.aether.config.node.SourceSpan;
 import com.aether.config.paper.PaperCodecs;
 import com.aether.text.SoundSpec;
 import com.aether.item.CompiledItemMatcher;
-import com.aether.pets.api.math.Vec3;
+import com.aether.math.spatial.Vec3;
 import org.bukkit.Bukkit;
 import org.bukkit.GameMode;
 import org.bukkit.Material;

@@ -1,12 +1,21 @@
 package com.aether.pets.storage;
 
-import com.aether.pets.api.pet.UserPetData;
-import org.bukkit.configuration.ConfigurationSection;
-import org.bukkit.configuration.file.YamlConfiguration;
-
 import com.aether.config.core.AetherDataLayout;
+import com.aether.config.core.ConfigManager;
+import com.aether.config.diagnostic.ConfigDiagnostics;
+import com.aether.config.node.ConfigDocument;
+import com.aether.config.node.ConfigNode;
+import com.aether.config.view.ConfigSection;
+import com.aether.config.yaml.YamlFormat;
+import com.aether.pets.api.pet.UserPetData;
+
 import java.io.File;
 import java.io.IOException;
+import java.io.StringReader;
+import java.io.StringWriter;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Objects;
@@ -15,23 +24,29 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.Executor;
 
 /**
- * Zero-dependency asynchronous per-player YAML storage executing all disk I/O on the shared {@code ioExecutor}.
+ * Asynchronous per-player YAML storage backed by {@code aether-config} ({@link YamlFormat}),
+ * executing all disk I/O on the shared {@code ioExecutor}.
  */
 public final class YamlUserStorage implements UserStorage {
 
-    private final File userDataDir;
+    private static final YamlFormat YAML = YamlFormat.create();
+    private static final ConfigManager CONFIG_MANAGER = ConfigManager.builder().format(YAML).build();
+
+    private final Path userDataDir;
     private final Executor ioExecutor;
 
     public YamlUserStorage(File dataFolder, Executor ioExecutor) {
-        this.userDataDir = AetherDataLayout.of(dataFolder.toPath()).userDataDir().toFile();
+        this.userDataDir = AetherDataLayout.of(dataFolder.toPath()).userDataDir();
         this.ioExecutor = Objects.requireNonNull(ioExecutor, "ioExecutor");
     }
 
     @Override
     public CompletableFuture<Void> init() {
         return CompletableFuture.runAsync(() -> {
-            if (!userDataDir.exists()) {
-                userDataDir.mkdirs();
+            try {
+                Files.createDirectories(userDataDir);
+            } catch (IOException ex) {
+                throw new IllegalStateException("Failed to create user data directory: " + userDataDir, ex);
             }
         }, ioExecutor);
     }
@@ -43,37 +58,43 @@ public final class YamlUserStorage implements UserStorage {
 
     @Override
     public CompletableFuture<UserPetData> load(
-        UUID uuid,
-        String defaultPetId,
-        boolean defaultEnabled,
-        boolean defaultNicknameVisible
+            UUID uuid,
+            String defaultPetId,
+            boolean defaultEnabled,
+            boolean defaultNicknameVisible
     ) {
         return CompletableFuture.supplyAsync(() -> {
-            File file = new File(userDataDir, uuid + ".yml");
-            if (!file.exists()) {
+            Path file = userDataDir.resolve(uuid + ".yml");
+            if (!Files.isRegularFile(file)) {
                 return new UserPetData(uuid, "", defaultPetId, defaultEnabled, null, defaultNicknameVisible, false);
             }
-            YamlConfiguration yaml = YamlConfiguration.loadConfiguration(file);
+            String raw;
+            try {
+                raw = Files.readString(file, StandardCharsets.UTF_8);
+            } catch (IOException ex) {
+                throw new IllegalStateException("Failed to read user data for " + uuid, ex);
+            }
+            ConfigDiagnostics diag = new ConfigDiagnostics();
+            ConfigSection yaml = CONFIG_MANAGER.parseSection(file.getFileName().toString(), new StringReader(raw), diag);
             UserPetData data = new UserPetData(
-                uuid,
-                yaml.getString("username", ""),
-                yaml.getString("selected-pet", defaultPetId),
-                yaml.getBoolean("enabled", defaultEnabled),
-                yaml.getString("nickname"),
-                yaml.getBoolean("nickname-visible", defaultNicknameVisible),
-                yaml.getBoolean("random-on-respawn", false)
+                    uuid,
+                    yaml.getString("username", ""),
+                    yaml.getString("selected-pet", defaultPetId),
+                    yaml.getBoolean("enabled", defaultEnabled),
+                    yaml.getString("nickname", null),
+                    yaml.getBoolean("nickname-visible", defaultNicknameVisible),
+                    yaml.getBoolean("random-on-respawn", false)
             );
-            ConfigurationSection eqSec = yaml.getConfigurationSection("custom-equipment");
-            if (eqSec != null) {
+            yaml.optionalSection("custom-equipment").ifPresent(eqSec -> {
                 Map<String, String> loadedEq = new LinkedHashMap<>();
-                for (String key : eqSec.getKeys(false)) {
-                    String val = eqSec.getString(key);
+                for (String key : eqSec.keys()) {
+                    String val = eqSec.valueExact(key).asString(null);
                     if (val != null && !val.isBlank()) {
                         loadedEq.put(key, val);
                     }
                 }
                 data.replaceCustomEquipment(loadedEq);
-            }
+            });
             return data;
         }, ioExecutor);
     }
@@ -89,24 +110,24 @@ public final class YamlUserStorage implements UserStorage {
         final Map<String, String> equipmentSnapshot = new LinkedHashMap<>(data.customEquipment());
 
         return CompletableFuture.runAsync(() -> {
-            if (!userDataDir.exists()) {
-                userDataDir.mkdirs();
-            }
-            File file = new File(userDataDir, data.uuid() + ".yml");
-            YamlConfiguration yaml = new YamlConfiguration();
-            yaml.set("username", username);
-            yaml.set("selected-pet", selectedPet);
-            yaml.set("enabled", enabled);
-            yaml.set("nickname", nickname);
-            yaml.set("nickname-visible", nicknameVisible);
-            yaml.set("random-on-respawn", randomOnRespawn);
-            if (!equipmentSnapshot.isEmpty()) {
-                for (Map.Entry<String, String> entry : equipmentSnapshot.entrySet()) {
-                    yaml.set("custom-equipment." + entry.getKey(), entry.getValue());
-                }
-            }
             try {
-                yaml.save(file);
+                Files.createDirectories(userDataDir);
+                Map<String, Object> root = new LinkedHashMap<>();
+                root.put("username", username);
+                root.put("selected-pet", selectedPet);
+                root.put("enabled", enabled);
+                if (nickname != null) {
+                    root.put("nickname", nickname);
+                }
+                root.put("nickname-visible", nicknameVisible);
+                root.put("random-on-respawn", randomOnRespawn);
+                if (!equipmentSnapshot.isEmpty()) {
+                    root.put("custom-equipment", equipmentSnapshot);
+                }
+                ConfigNode.MapNode mapNode = (ConfigNode.MapNode) ConfigDocument.toNode(root);
+                StringWriter writer = new StringWriter(256);
+                YAML.write(mapNode, writer);
+                Files.writeString(userDataDir.resolve(data.uuid() + ".yml"), writer.toString(), StandardCharsets.UTF_8);
             } catch (IOException ex) {
                 throw new IllegalStateException("Failed to save user data for " + data.uuid(), ex);
             }

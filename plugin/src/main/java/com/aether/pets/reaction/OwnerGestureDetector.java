@@ -1,6 +1,6 @@
 package com.aether.pets.reaction;
 
-import com.aether.pets.api.math.Rotation;
+import com.aether.math.spatial.Rotation;
 
 /**
  * Zero-allocation head-gesture recognizer running on {@code PetEventLoop} that detects rapid

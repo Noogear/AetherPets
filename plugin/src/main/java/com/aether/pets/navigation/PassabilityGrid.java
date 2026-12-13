@@ -1,6 +1,6 @@
 package com.aether.pets.navigation;
 
-import com.aether.pets.api.math.Vec3;
+import com.aether.math.spatial.Vec3;
 
 /**
  * Abstraction for checking block passability without coupling pathfinding tests to Bukkit World.

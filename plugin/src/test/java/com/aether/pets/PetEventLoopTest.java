@@ -1,6 +1,6 @@
 package com.aether.pets;
 
-import com.aether.pets.api.math.Vec3;
+import com.aether.math.spatial.Vec3;
 import com.aether.pets.navigation.RaycastObstacleAvoidance;
 import com.aether.packet.PacketDispatcher;
 import com.aether.pets.runtime.OwnerStateChannel;

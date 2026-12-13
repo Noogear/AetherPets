@@ -10,7 +10,7 @@ import com.aether.pets.api.appearance.AppearanceRegistry;
 import com.aether.item.GuiItemSpec;
 import com.aether.item.ItemCodecs;
 import com.aether.hook.skin.SkinSource;
-import com.aether.pets.api.math.Vec3;
+import com.aether.math.spatial.Vec3;
 import com.aether.pets.api.pet.PetDefinition;
 import org.bukkit.Material;
 import org.jetbrains.annotations.Nullable;

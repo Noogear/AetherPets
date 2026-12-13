@@ -6,7 +6,7 @@ import com.aether.config.diagnostic.ConfigDecodeException;
 import com.aether.config.node.ConfigNode;
 import com.aether.config.paper.PaperCodecs;
 import com.aether.config.view.ConfigSection;
-import com.aether.pets.api.math.Vec3;
+import com.aether.math.spatial.Vec3;
 
 import java.util.List;
 import java.util.Set;

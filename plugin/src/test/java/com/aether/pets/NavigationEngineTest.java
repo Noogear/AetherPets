@@ -1,6 +1,6 @@
 package com.aether.pets;
 
-import com.aether.pets.api.math.Vec3;
+import com.aether.math.spatial.Vec3;
 import com.aether.pets.navigation.BoundedAStar3D;
 import com.aether.pets.navigation.PassabilityGrid;
 import com.aether.pets.navigation.SpringLocomotion;

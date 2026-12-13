@@ -1,6 +1,6 @@
 package com.aether.pets.navigation;
 
-import com.aether.pets.api.math.Vec3;
+import com.aether.math.spatial.Vec3;
 
 /**
  * Zero-allocation local 3D steering probes that repel floating pets away from walls, floors, and ceilings.

@@ -1,6 +1,6 @@
 package com.aether.pets.api.interaction;
 
-import com.aether.pets.api.math.Vec3;
+import com.aether.math.spatial.Vec3;
 import com.aether.pets.api.pet.ActivePet;
 import com.github.retrooper.packetevents.protocol.player.InteractionHand;
 import org.bukkit.entity.Player;

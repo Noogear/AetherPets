@@ -7,7 +7,7 @@ import com.aether.packet.PacketDispatcher;
 
 import com.aether.packet.EntityIdAllocator;
 
-import com.aether.pets.api.math.Vec3;
+import com.aether.math.spatial.Vec3;
 import com.aether.pets.config.MainConfig;
 import com.github.retrooper.packetevents.protocol.component.builtin.item.ItemSwingAnimation;
 import com.github.retrooper.packetevents.protocol.entity.type.EntityType;

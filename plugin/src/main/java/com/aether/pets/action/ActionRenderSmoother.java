@@ -1,7 +1,7 @@
 package com.aether.pets.action;
 
 import com.aether.pets.api.action.PetAction;
-import com.aether.pets.api.math.Rotation;
+import com.aether.math.spatial.Rotation;
 import org.jetbrains.annotations.Nullable;
 
 /**

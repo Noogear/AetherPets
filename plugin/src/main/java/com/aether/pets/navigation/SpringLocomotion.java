@@ -1,7 +1,7 @@
 package com.aether.pets.navigation;
 
-import com.aether.pets.api.math.Rotation;
-import com.aether.pets.api.math.Vec3;
+import com.aether.math.spatial.Rotation;
+import com.aether.math.spatial.Vec3;
 import com.aether.common.math.FastTrig;
 
 /**

@@ -3,6 +3,7 @@ package com.aether.pets.command;
 import com.aether.command.annotation.Sub;
 import com.aether.command.bridge.AetherCommandBridge;
 import com.aether.config.core.ConfigManager;
+import com.aether.config.diagnostic.ConfigDiagnostics;
 import com.aether.config.paper.MessageBundle;
 import com.aether.config.yaml.YamlFormat;
 import com.aether.pets.config.MainConfig;
@@ -14,7 +15,6 @@ import com.mojang.brigadier.CommandDispatcher;
 import com.mojang.brigadier.exceptions.CommandSyntaxException;
 import io.papermc.paper.command.brigadier.CommandSourceStack;
 import net.kyori.adventure.text.Component;
-import org.bukkit.configuration.file.YamlConfiguration;
 import org.bukkit.entity.Player;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -34,18 +34,19 @@ import static org.mockito.Mockito.*;
 class CommandLocalizationTest {
     @Test
     void everySubcommandHasAKeyInBothBundledLanguages() throws Exception {
+        ConfigManager cm = ConfigManager.builder().format(YamlFormat.create()).build();
         for (String lang : List.of("lang/en_US.yml", "lang/zh_CN.yml")) {
-            var yaml = new YamlConfiguration();
+            com.aether.config.view.ConfigSection yaml;
             try (var input = new InputStreamReader(Objects.requireNonNull(getClass().getResourceAsStream("/" + lang)),
                     StandardCharsets.UTF_8)) {
-                yaml.load(input);
+                yaml = cm.parseSection(lang, input, new ConfigDiagnostics());
             }
             for (Class<?> type : List.of(AetherPetsCommand.class)) {
                 for (var method : type.getDeclaredMethods()) {
                     Sub sub = method.getAnnotation(Sub.class);
                     if (sub != null) {
                         assertTrue(sub.desc().matches("command\\.desc\\.[a-z0-9-]+"), method::toString);
-                        assertTrue(yaml.isString(sub.desc()), () -> lang + " is missing " + sub.desc());
+                        assertNotNull(yaml.getNonBlankString(sub.desc()), () -> lang + " is missing " + sub.desc());
                     }
                 }
             }

@@ -5,6 +5,7 @@ plugins {
 dependencies {
     compileOnly(libs.aether.runtime)
     api(platform(libs.aether.bom))
+    api(libs.aether.math)
     api(libs.aether.packet)
     api(libs.aether.item)
     api(libs.aether.text)

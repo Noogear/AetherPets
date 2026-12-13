@@ -1,6 +1,6 @@
 package com.aether.pets.navigation;
 
-import com.aether.pets.api.math.Vec3;
+import com.aether.math.spatial.Vec3;
 import com.aether.pets.api.navigation.FormationOffset;
 import com.aether.pets.api.navigation.PetNavigator;
 import com.aether.pets.api.navigation.TargetPoint;

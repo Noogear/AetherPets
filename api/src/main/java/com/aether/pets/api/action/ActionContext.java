@@ -2,7 +2,7 @@ package com.aether.pets.api.action;
 
 import com.aether.item.GuiItemSpec;
 import com.aether.pets.api.appearance.MetadataTrait;
-import com.aether.pets.api.math.Vec3;
+import com.aether.math.spatial.Vec3;
 import com.aether.pets.api.navigation.TargetProvider;
 import com.aether.pets.api.pet.ActivePet;
 import com.github.retrooper.packetevents.protocol.entity.pose.EntityPose;

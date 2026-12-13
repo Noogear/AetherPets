@@ -4,7 +4,7 @@ import com.aether.pets.api.action.ActionContext;
 import com.aether.item.GuiItemSpec;
 import com.aether.pets.api.appearance.MetadataTrait;
 import com.aether.hook.skin.SkinSource;
-import com.aether.pets.api.math.Vec3;
+import com.aether.math.spatial.Vec3;
 import com.aether.pets.api.navigation.TargetProvider;
 import com.aether.pets.api.pet.ActivePet;
 import com.aether.pets.appearance.EntityCapabilities;

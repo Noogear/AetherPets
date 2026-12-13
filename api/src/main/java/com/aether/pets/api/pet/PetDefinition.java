@@ -2,7 +2,7 @@ package com.aether.pets.api.pet;
 
 import com.aether.pets.api.appearance.AppearanceRegistry;
 import com.aether.item.GuiItemSpec;
-import com.aether.pets.api.math.Vec3;
+import com.aether.math.spatial.Vec3;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.List;
