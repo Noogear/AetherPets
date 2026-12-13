@@ -1,7 +1,8 @@
-import org.gradle.api.tasks.compile.JavaCompile
-import org.gradle.api.tasks.testing.Test
-
 plugins {
+    id("com.aether.java25") apply false
+    id("com.aether.library") apply false
+    id("com.aether.plugin") apply false
+    id("com.aether.purity")
 }
 
 allprojects {
@@ -15,37 +16,11 @@ allprojects {
         maven("https://repo.momirealms.net/snapshots")
         maven("https://repo.extendedclip.com/releases/")
         mavenLocal {
-            content {
-                includeGroup("com.aether")
-            }
+            content { includeGroup("com.aether") }
         }
     }
 }
 
-subprojects {
-    apply(plugin = "java")
-
-    extensions.configure<JavaPluginExtension> {
-        toolchain {
-            languageVersion.set(JavaLanguageVersion.of(25))
-        }
-    }
-
-    dependencies {
-        "testImplementation"("org.junit.jupiter:junit-jupiter:5.11.4")
-        "testRuntimeOnly"("org.junit.platform:junit-platform-launcher")
-    }
-
-    tasks.withType<JavaCompile>().configureEach {
-        options.encoding = "UTF-8"
-        options.release.set(25)
-        options.compilerArgs.addAll(listOf("-parameters", "-Xlint:unchecked", "-Xlint:deprecation"))
-    }
-
-    tasks.withType<Test>().configureEach {
-        useJUnitPlatform()
-        val sqliteTmp = layout.buildDirectory.dir("tmp/sqlite").get().asFile
-        doFirst { sqliteTmp.mkdirs() }
-        systemProperty("org.sqlite.tmpdir", sqliteTmp.absolutePath)
-    }
+aetherPurity {
+    forbiddenApiImportPrefixes.set(listOf("com.aether.pets.pet.", "com.aether.pets.runtime.", "com.aether.pets.storage."))
 }

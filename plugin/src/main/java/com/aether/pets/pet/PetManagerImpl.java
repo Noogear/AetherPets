@@ -1,6 +1,5 @@
 package com.aether.pets.pet;
 
-import com.aether.database.WriteBehindBatcher;
 import com.aether.pets.action.ActionRegistryImpl;
 import com.aether.pets.api.action.ActionCategory;
 import com.aether.pets.api.action.ActionContext;
@@ -36,7 +35,6 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ThreadLocalRandom;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
-import java.util.concurrent.atomic.AtomicReference;
 
 /**
  * Central single-pet lifecycle manager handling user cache, dirty auto-save scheduling
@@ -49,7 +47,9 @@ public final class PetManagerImpl implements PetManager {
     private final ConcurrentHashMap<UUID, ActivePetImpl> activePets = new ConcurrentHashMap<>();
     private final ConcurrentHashMap<UUID, Long> renameCooldowns = new ConcurrentHashMap<>();
     private final ConcurrentHashMap<UUID, Long> lastCombatMillis = new ConcurrentHashMap<>();
-    private final WriteBehindBatcher<UUID, UserPetData> dirtyBatcher = new WriteBehindBatcher<>();
+    private final PetUserWrites writes = new PetUserWrites();
+    private final ConcurrentHashMap<UUID, Object> sessions = new ConcurrentHashMap<>();
+    private volatile boolean stopping;
     private final AtomicInteger autoSaveGeneration = new AtomicInteger(0);
 
     public PetManagerImpl(AetherPetsRuntime runtime) {
@@ -75,7 +75,7 @@ public final class PetManagerImpl implements PetManager {
             if (autoSaveGeneration.get() != generation || !runtime.eventLoops().primaryShard().isRunning()) {
                 return;
             }
-            if (dirtyBatcher.isDirty()) {
+            if (writes.isDirty()) {
                 flushDirtyAsync();
             }
             scheduleNextAutoSave(generation);
@@ -83,44 +83,58 @@ public final class PetManagerImpl implements PetManager {
     }
 
     public CompletableFuture<Integer> flushDirtyAsync() {
-        if (!dirtyBatcher.isDirty()) {
-            return CompletableFuture.completedFuture(0);
-        }
-        AtomicReference<CompletableFuture<Integer>> resultRef = new AtomicReference<>(
-            CompletableFuture.completedFuture(0)
-        );
-        dirtyBatcher.flushAll(batch -> {
-            int count = batch.size();
-            if (count > 0) {
-                resultRef.set(runtime.userStorage().saveBatch(batch.values())
-                    .thenApply(ignored -> count));
-            }
-        });
-        return resultRef.get();
+        return writes.flush(runtime.userStorage());
     }
 
     public CompletableFuture<UserPetData> loadUser(Player player) {
+        UUID id = player.getUniqueId();
+        Object session = new Object();
+        sessions.put(id, session);
         var settings = runtime.pluginConfig().settings();
-        return runtime.userStorage()
-            .load(player.getUniqueId(), settings.defaultPet(), settings.defaultEnabled(), settings.defaultNicknameVisible())
-            .thenApply(data -> {
-                userCache.put(player.getUniqueId(), data);
-                if (!player.getName().equals(data.username())) {
-                    data.setUsername(player.getName());
-                    dirtyBatcher.markDirty(player.getUniqueId(), data);
-                }
-                return data;
-            });
+        var result = new CompletableFuture<UserPetData>();
+        var pending = writes.latest(id);
+        var load = pending != null ? CompletableFuture.completedFuture(pending) : runtime.userStorage()
+                .load(id, settings.defaultPet(), settings.defaultEnabled(), settings.defaultNicknameVisible());
+        load.whenComplete((data, failure) -> {
+            if (failure != null) {
+                result.completeExceptionally(failure);
+                return;
+            }
+            if (stopping || sessions.get(id) != session) {
+                result.cancel(false);
+                return;
+            }
+            try {
+                var scheduled = runtime.scheduler().runForEntityLater(player, () -> {
+                    if (!player.isOnline() || stopping || !sessions.remove(id, session)) {
+                        result.cancel(false);
+                        return;
+                    }
+                    userCache.put(id, data);
+                    if (!player.getName().equals(data.username())) {
+                        data.setUsername(player.getName());
+                        writes.mark(data);
+                    }
+                    result.complete(data);
+                }, () -> result.cancel(false), 1L);
+                if (scheduled == null) result.cancel(false);
+            } catch (RuntimeException error) {
+                result.completeExceptionally(error);
+            }
+        });
+        return result.whenComplete((_, _) -> sessions.remove(id, session));
     }
 
     public void unloadUser(UUID uuid) {
+        sessions.remove(uuid);
         despawnPet(uuid);
         renameCooldowns.remove(uuid);
         lastCombatMillis.remove(uuid);
         UserPetData removed = userCache.remove(uuid);
         if (removed != null) {
-            dirtyBatcher.markDirty(uuid, removed);
-            flushDirtyAsync();
+            writes.saveOne(runtime.userStorage(), removed).whenComplete((_, failure) -> {
+                if (failure != null) runtime.logger().warn("Pet save failed for {}, queued for retry", uuid, failure);
+            });
         }
     }
 
@@ -139,7 +153,7 @@ public final class PetManagerImpl implements PetManager {
     public void markUserDirty(UUID uuid) {
         UserPetData data = userCache.get(uuid);
         if (data != null) {
-            dirtyBatcher.markDirty(uuid, data);
+            writes.mark(data);
         }
     }
 
@@ -692,14 +706,17 @@ public final class PetManagerImpl implements PetManager {
                     int displayNum = stepIndex + 1;
                     int total = actionIds.size();
                     Player owner = Bukkit.getPlayer(ownerUuid);
-                    if (owner != null && owner.isOnline()) {
-                        owner.sendActionBar(runtime.messageService().render(
-                            owner.locale(),
-                            "preview.showcase-actionbar",
-                            com.aether.config.paper.MessageBundle.unparsed("current", String.valueOf(displayNum)),
-                            com.aether.config.paper.MessageBundle.unparsed("total", String.valueOf(total)),
-                            com.aether.config.paper.MessageBundle.unparsed("action", nextId)
-                        ));
+                    if (owner != null) {
+                        runtime.scheduler().runForEntity(owner, () -> {
+                            if (!owner.isOnline()) return;
+                            owner.sendActionBar(runtime.messageService().render(
+                                    owner.locale(),
+                                    "preview.showcase-actionbar",
+                                    com.aether.config.paper.MessageBundle.unparsed("current", String.valueOf(displayNum)),
+                                    com.aether.config.paper.MessageBundle.unparsed("total", String.valueOf(total)),
+                                    com.aether.config.paper.MessageBundle.unparsed("action", nextId)
+                            ));
+                        }, null);
                     }
                     return true;
                 }
@@ -766,6 +783,8 @@ public final class PetManagerImpl implements PetManager {
     }
 
     public void shutdown() {
+        stopping = true;
+        sessions.clear();
         autoSaveGeneration.incrementAndGet();
         for (ActivePetImpl pet : List.copyOf(activePets.values())) {
             pet.despawn();
@@ -773,9 +792,9 @@ public final class PetManagerImpl implements PetManager {
         activePets.clear();
         lastCombatMillis.clear();
         try {
-            flushDirtyAsync().orTimeout(10, TimeUnit.SECONDS).join();
-        } catch (Exception ignored) {
-            // Best-effort flush on shutdown; avoid stalling indefinitely on unreachable SQL servers
+            writes.finish(runtime.userStorage()).orTimeout(10, TimeUnit.SECONDS).join();
+        } catch (Exception failure) {
+            runtime.logger().error("Pet data did not finish saving during shutdown", failure);
         }
         userCache.clear();
     }

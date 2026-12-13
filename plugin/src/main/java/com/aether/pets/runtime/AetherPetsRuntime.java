@@ -109,7 +109,6 @@ public final class AetherPetsRuntime implements AetherPetsAPI.Provider {
     }
 
     public boolean enable() {
-        com.aether.text.AetherText.setPlugin(plugin);
         ConfigManager configManager = PluginConfig.createConfigManager();
         this.messageService = MessageBundle.loadDefault(
             configManager,
@@ -264,8 +263,10 @@ public final class AetherPetsRuntime implements AetherPetsAPI.Provider {
             }
             return new CombinedReloadResult(msgRes, cfgReport);
         }).thenApply(result -> {
-            scheduler.runGlobal(this::refreshOptionalHooks);
-            petManager.applyPostReloadUpdates();
+            scheduler.runGlobal(() -> {
+                refreshOptionalHooks();
+                petManager.applyPostReloadUpdates();
+            });
             return result;
         });
     }
@@ -283,6 +284,14 @@ public final class AetherPetsRuntime implements AetherPetsAPI.Provider {
     }
 
     public void disable() {
+        try {
+            stopServices();
+        } finally {
+            if (scheduler != null) scheduler.close();
+        }
+    }
+
+    private void stopServices() {
         if (unifiedPermissions != null) {
             try {
                 unifiedPermissions.close();

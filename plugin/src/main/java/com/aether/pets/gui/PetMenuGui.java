@@ -101,9 +101,7 @@ public final class PetMenuGui {
                         );
                         markViewerDirty(viewer.getUniqueId());
                         runtime.invalidatePlayerPlaceholders(viewer.getUniqueId());
-                        if (ctx.window() != null && ctx.click() != null) {
-                            com.aether.gui.window.SparrowWindows.playSuccessRipple(ctx.window(), new int[]{ctx.click().windowSlot()});
-                        }
+                        ctx.playSuccessRipple();
                     }, null);
                 }
             });
@@ -195,7 +193,7 @@ public final class PetMenuGui {
         runtime.menuHost().open("pets", player, session);
     }
 
-    private static void openRenamePrompt(@org.jetbrains.annotations.Nullable net.momirealms.sparrow.ui.window.Window parent, AetherPetsRuntime runtime, Player viewer) {
+    private static void openRenamePrompt(@org.jetbrains.annotations.Nullable com.aether.gui.menu.GuiWindow parent, AetherPetsRuntime runtime, Player viewer) {
         MessageBundle messages = runtime.messageService();
         Locale locale = viewer.locale();
         String current = runtime.petManagerImpl().getUserData(viewer.getUniqueId())

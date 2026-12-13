@@ -1,8 +1,9 @@
 plugins {
-    `java-library`
+    id("com.aether.library")
 }
 
 dependencies {
+    compileOnly(libs.aether.runtime)
     api(platform(libs.aether.bom))
     api(libs.aether.packet)
     api(libs.aether.item)
