@@ -45,7 +45,8 @@ public final class PetManagerImpl implements PetManager {
     private final AetherPetsRuntime runtime;
     private final ConcurrentHashMap<UUID, UserPetData> userCache = new ConcurrentHashMap<>();
     private final ConcurrentHashMap<UUID, ActivePetImpl> activePets = new ConcurrentHashMap<>();
-    private final ConcurrentHashMap<UUID, Long> renameCooldowns = new ConcurrentHashMap<>();
+    private final com.aether.common.cooldown.CooldownManager renameCooldowns =
+            new com.aether.common.cooldown.CooldownManager();
     private final ConcurrentHashMap<UUID, Long> lastCombatMillis = new ConcurrentHashMap<>();
     private final PetUserWrites writes = new PetUserWrites();
     private final ConcurrentHashMap<UUID, Object> sessions = new ConcurrentHashMap<>();
@@ -128,7 +129,7 @@ public final class PetManagerImpl implements PetManager {
     public void unloadUser(UUID uuid) {
         sessions.remove(uuid);
         despawnPet(uuid);
-        renameCooldowns.remove(uuid);
+        renameCooldowns.clearSubject(uuid);
         lastCombatMillis.remove(uuid);
         UserPetData removed = userCache.remove(uuid);
         if (removed != null) {
@@ -410,15 +411,13 @@ public final class PetManagerImpl implements PetManager {
         }
         int cdSec = cfg.cooldownSeconds();
         if (cdSec > 0 && !runtime.permissionService().hasPermission(player, "aetherpets.admin")) {
-            long now = System.currentTimeMillis();
-            Long until = renameCooldowns.get(player.getUniqueId());
-            if (until != null && until > now) {
-                long rem = Math.max(1L, (until - now + 999L) / 1000L);
+            long remMs = renameCooldowns.tryAcquireRemainingMillis(player.getUniqueId(), "rename", cdSec * 1000L);
+            if (remMs > 0L) {
+                long rem = Math.max(1L, (remMs + 999L) / 1000L);
                 msgs.send(player, "pet.rename-cooldown",
                     com.aether.config.paper.MessageBundle.unparsed("seconds", String.valueOf(rem)));
                 return false;
             }
-            renameCooldowns.put(player.getUniqueId(), now + cdSec * 1000L);
         }
         String stored = canColor
             ? sanitized.raw()
