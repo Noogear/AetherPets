@@ -76,7 +76,7 @@ public final class PluginEventBridge implements Listener {
     @EventHandler(priority = EventPriority.MONITOR)
     public void onQuit(PlayerQuitEvent event) {
         UUID uuid = event.getPlayer().getUniqueId();
-        com.aether.pets.gui.PetMenuGui.clearViewer(uuid);
+        runtime.clearMenuViewer(uuid);
         runtime.skinService().invalidatePlayer(uuid);
         if (runtime.permissionService() != null) {
             runtime.permissionService().invalidate(uuid);

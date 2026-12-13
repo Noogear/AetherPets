@@ -8,13 +8,15 @@ import com.aether.pets.api.math.Vec3;
 import com.aether.pets.api.navigation.TargetProvider;
 import com.aether.pets.api.pet.ActivePet;
 import com.aether.pets.appearance.EntityCapabilities;
-import com.aether.pets.runtime.AetherPetsRuntime;
 import com.aether.packet.MetadataContainer;
 import com.aether.packet.MetadataSchemaRegistry;
+import com.aether.packet.PacketItemFactory;
 import com.aether.pets.packet.VirtualEntityGroup;
 import com.aether.pets.pet.ActivePetImpl;
 import com.aether.packet.WorldSpatialGrid;
 import com.aether.common.math.FastTrig;
+import com.github.benmanes.caffeine.cache.Cache;
+import com.github.benmanes.caffeine.cache.Caffeine;
 import com.github.retrooper.packetevents.protocol.entity.pose.EntityPose;
 import com.github.retrooper.packetevents.protocol.entity.type.EntityType;
 import com.github.retrooper.packetevents.protocol.particle.Particle;
@@ -32,7 +34,6 @@ import org.jetbrains.annotations.Nullable;
 import java.util.Arrays;
 import java.util.Optional;
 import java.util.UUID;
-import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * Concrete {@link ActionContext} routing all action visuals, sounds, equipment overlays,
@@ -41,8 +42,8 @@ import java.util.concurrent.ConcurrentHashMap;
  */
 public final class ActionContextImpl implements ActionContext {
 
-    private static final ConcurrentHashMap<Sound, com.github.retrooper.packetevents.protocol.sound.Sound> SOUND_CACHE =
-        new ConcurrentHashMap<>();
+    private static final Cache<Sound, Optional<com.github.retrooper.packetevents.protocol.sound.Sound>> SOUND_CACHE =
+        Caffeine.newBuilder().maximumSize(2048).build();
 
     private static final int INITIAL_EFFECT_CAPACITY = 8;
     private static final byte EFFECT_PARTICLE = 1;
@@ -58,6 +59,8 @@ public final class ActionContextImpl implements ActionContext {
     private final boolean armorStandRig;
     private final boolean emitWorldEffects;
     private final @Nullable WorldSpatialGrid spatialGrid;
+    private final @Nullable PacketItemFactory itemFactory;
+    private @Nullable PacketItemFactory fallbackItemFactory;
 
     private double frameOffsetX;
     private double frameOffsetY;
@@ -82,6 +85,16 @@ public final class ActionContextImpl implements ActionContext {
         boolean emitWorldEffects,
         @Nullable WorldSpatialGrid spatialGrid
     ) {
+        this(pet, entityGroup, emitWorldEffects, spatialGrid, null);
+    }
+
+    public ActionContextImpl(
+        ActivePet pet,
+        VirtualEntityGroup entityGroup,
+        boolean emitWorldEffects,
+        @Nullable WorldSpatialGrid spatialGrid,
+        @Nullable PacketItemFactory itemFactory
+    ) {
         this.pet = pet;
         this.fastPet = pet instanceof ActivePetImpl impl ? impl : null;
         this.entityGroup = entityGroup;
@@ -90,6 +103,7 @@ public final class ActionContextImpl implements ActionContext {
         this.armorStandRig = pet.appearance().supportsArmorStandRig();
         this.emitWorldEffects = emitWorldEffects;
         this.spatialGrid = spatialGrid;
+        this.itemFactory = itemFactory;
     }
 
     public void beginFrame() {
@@ -343,11 +357,11 @@ public final class ActionContextImpl implements ActionContext {
         if (!emitWorldEffects || sound == null) {
             return;
         }
-        com.github.retrooper.packetevents.protocol.sound.Sound peSound = SOUND_CACHE.computeIfAbsent(sound, s -> {
+        Optional<com.github.retrooper.packetevents.protocol.sound.Sound> resolved = SOUND_CACHE.get(sound, s -> {
             NamespacedKey key = RegistryAccess.registryAccess().getRegistry(RegistryKey.SOUND_EVENT).getKey(s);
-            return key != null ? Sounds.getByName(key.asString()) : null;
+            return Optional.ofNullable(key != null ? Sounds.getByName(key.asString()) : null);
         });
-        playPacketSound(peSound, volume, pitch);
+        playPacketSound(resolved != null ? resolved.orElse(null) : null, volume, pitch);
     }
 
     @Override
@@ -421,7 +435,22 @@ public final class ActionContextImpl implements ActionContext {
             return;
         }
         var mirrorSource = (item != null && SkinSource.parse(item.head()) instanceof SkinSource.Mirror) ? pet.owner() : null;
-        entityGroup.primary().setEquipmentOverlay(slot, AetherPetsRuntime.ITEM_FACTORY.toPacket(item, mirrorSource));
+        entityGroup.primary().setEquipmentOverlay(slot, resolveItemFactory().toPacket(item, mirrorSource));
+    }
+
+    private PacketItemFactory resolveItemFactory() {
+        if (itemFactory != null) {
+            return itemFactory;
+        }
+        if (fastPet != null) {
+            return fastPet.itemFactory();
+        }
+        PacketItemFactory local = fallbackItemFactory;
+        if (local == null) {
+            local = new PacketItemFactory();
+            fallbackItemFactory = local;
+        }
+        return local;
     }
 
     @Override

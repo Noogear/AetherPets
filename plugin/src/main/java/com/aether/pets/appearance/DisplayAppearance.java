@@ -1,8 +1,7 @@
 package com.aether.pets.appearance;
 
-import com.aether.pets.runtime.AetherPetsRuntime;
-
 import com.aether.packet.MetadataContainer;
+import com.aether.packet.PacketItemFactory;
 
 import com.aether.item.GuiItemSpec;
 import com.aether.hook.skin.SkinSource;
@@ -33,6 +32,7 @@ public final class DisplayAppearance implements PetAppearance {
     private final byte itemDisplayTransform;
     private final int interpolationDuration;
     private final List<MetadataTrait> traits;
+    private final PacketItemFactory itemFactory;
 
     public DisplayAppearance(
         EntityType entityType,
@@ -44,6 +44,30 @@ public final class DisplayAppearance implements PetAppearance {
         int interpolationDuration,
         List<MetadataTrait> traits
     ) {
+        this(
+            entityType,
+            scale,
+            displayItem,
+            billboardOrdinal,
+            blockStateSpec,
+            itemDisplayTransform,
+            interpolationDuration,
+            traits,
+            new PacketItemFactory()
+        );
+    }
+
+    public DisplayAppearance(
+        EntityType entityType,
+        double scale,
+        @Nullable GuiItemSpec displayItem,
+        byte billboardOrdinal,
+        @Nullable String blockStateSpec,
+        byte itemDisplayTransform,
+        int interpolationDuration,
+        List<MetadataTrait> traits,
+        PacketItemFactory itemFactory
+    ) {
         this.entityType = entityType;
         this.scale = scale;
         this.displayItem = displayItem;
@@ -52,6 +76,7 @@ public final class DisplayAppearance implements PetAppearance {
         this.itemDisplayTransform = itemDisplayTransform;
         this.interpolationDuration = Math.max(0, interpolationDuration);
         this.traits = List.copyOf(traits);
+        this.itemFactory = itemFactory != null ? itemFactory : new PacketItemFactory();
     }
 
     public @Nullable GuiItemSpec displayItem() {
@@ -103,7 +128,7 @@ public final class DisplayAppearance implements PetAppearance {
         writer.setDisplayInterpolation(0, interpolationDuration, interpolationDuration);
 
         if (entityType.equals(EntityTypes.ITEM_DISPLAY) && displayItem != null) {
-            writer.setDisplayItem(AetherPetsRuntime.ITEM_FACTORY.toPacket(displayItem, owner), itemDisplayTransform);
+            writer.setDisplayItem(itemFactory.toPacket(displayItem, owner), itemDisplayTransform);
         } else if (entityType.equals(EntityTypes.BLOCK_DISPLAY)) {
             writer.setDisplayBlockState(resolveBlockStateId());
         }

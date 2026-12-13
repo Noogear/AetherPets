@@ -7,10 +7,16 @@ import com.aether.loop.ShardedEventLoopGroup;
 import com.aether.config.core.AetherDataLayout;
 import com.aether.config.core.ConfigManager;
 import com.aether.config.core.ReloadResult;
+import com.aether.config.diagnostic.ConfigDiagnostics;
 import com.aether.config.paper.PaperDiagnostics;
 import com.aether.dialog.DialogPresenter;
 import com.aether.gui.menu.DeclarativeMenuHost;
 import com.aether.gui.menu.MenuRegistry;
+import com.aether.gui.menu.SparrowItems;
+import com.aether.kernel.ReloadCoordinator;
+import com.aether.kernel.ReloadPrepared;
+import com.aether.kernel.ReloadReport;
+import com.aether.kernel.Reloadable;
 import com.aether.pets.action.ActionRegistryImpl;
 import com.aether.pets.api.AetherPetsAPI;
 import com.aether.pets.api.action.ActionRegistry;
@@ -41,8 +47,6 @@ import com.aether.packet.MetadataSchemaRegistry;
 import com.aether.packet.PacketDispatcher;
 import com.aether.hook.DeferredPluginHook;
 import com.aether.hook.placeholder.AetherPlaceholders;
-import com.aether.text.placeholder.registry.CachePolicy;
-import com.aether.text.placeholder.registry.CompiledExpansion;
 import com.aether.text.placeholder.registry.PlaceholderPolicy;
 import com.aether.item.CustomItemRegistry;
 import com.aether.pets.hook.PermissionService;
@@ -54,30 +58,32 @@ import com.aether.pets.storage.UserStorage;
 import com.aether.pets.storage.YamlUserStorage;
 import com.aether.packet.SpatialViewerTracker;
 import net.kyori.adventure.text.logger.slf4j.ComponentLogger;
-import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer;
 import org.bukkit.Bukkit;
-import org.bukkit.OfflinePlayer;
 import org.bukkit.entity.Player;
 import org.bukkit.plugin.java.JavaPlugin;
 import org.jetbrains.annotations.Nullable;
 
-import java.util.List;
-import java.util.Locale;
+import java.util.LinkedHashMap;
+import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
-import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicReference;
 
 /**
  * Unified dependency container, async engine coordinator, and {@link AetherPetsAPI.Provider}
- * consolidating plugin initialization, shared IO, and the dedicated pet simulation EventLoop.
+ * consolidating plugin initialization, shared IO, kernel reload coordination, and the dedicated
+ * pet simulation EventLoop.
  */
 public final class AetherPetsRuntime implements AetherPetsAPI.Provider {
 
-    public static final PacketItemFactory ITEM_FACTORY = new PacketItemFactory();
-    private static final PlainTextComponentSerializer PLAIN = PlainTextComponentSerializer.plainText();
-
     private final JavaPlugin plugin;
     private final ComponentLogger logger;
+    private final ReloadCoordinator reloadCoordinator;
+    private final boolean ownsReloadCoordinator;
+    private final PacketItemFactory itemFactory = new PacketItemFactory();
+    private final SparrowItems.ViewerRevisionTracker menuViewerTracker = new SparrowItems.ViewerRevisionTracker();
+    private final PetPlaceholderRegistrar placeholderRegistrar;
+    private final AtomicReference<@Nullable CombinedReloadResult> lastReloadResult = new AtomicReference<>();
 
     private AetherScheduler scheduler;
     private BackgroundIoExecutor ioExecutor;
@@ -99,13 +105,17 @@ public final class AetherPetsRuntime implements AetherPetsAPI.Provider {
     private PermissionService permissionService;
     private @Nullable com.aether.hook.permission.UnifiedPermissionService unifiedPermissions;
     private DeclarativeMenuHost menuHost;
-    private CompiledExpansion placeholders;
-    private final ConcurrentHashMap<String, String> plainDisplayNameCache = new ConcurrentHashMap<>();
-    private final ConcurrentHashMap<String, String> plainStatusLabelCache = new ConcurrentHashMap<>();
 
     public AetherPetsRuntime(JavaPlugin plugin) {
+        this(plugin, null);
+    }
+
+    public AetherPetsRuntime(JavaPlugin plugin, @Nullable ReloadCoordinator reloadCoordinator) {
         this.plugin = plugin;
         this.logger = plugin.getComponentLogger();
+        this.ownsReloadCoordinator = reloadCoordinator == null;
+        this.reloadCoordinator = reloadCoordinator != null ? reloadCoordinator : new ReloadCoordinator();
+        this.placeholderRegistrar = new PetPlaceholderRegistrar(this);
     }
 
     public boolean enable() {
@@ -151,7 +161,7 @@ public final class AetherPetsRuntime implements AetherPetsAPI.Provider {
         this.eyeHeightRegistry = new EyeHeightRegistry();
         this.eyeHeightRegistry.loadDefaults(plugin);
 
-        this.appearanceRegistry = new AppearanceRegistryImpl(eyeHeightRegistry);
+        this.appearanceRegistry = new AppearanceRegistryImpl(eyeHeightRegistry, itemFactory);
         this.appearanceRegistry.setClientVersion(schemaRegistry.serverVersion().toClientVersion());
         this.appearanceRegistry.setVisualSettingsSupplier(() -> pluginConfig.visual());
         this.actionRegistry = new ActionRegistryImpl();
@@ -179,7 +189,7 @@ public final class AetherPetsRuntime implements AetherPetsAPI.Provider {
             }
         );
         this.skinService = SkinService.sharedOrLocal(plugin);
-        AetherPetsRuntime.ITEM_FACTORY.bindSkinService(skinService);
+        this.itemFactory.bindSkinService(skinService);
 
         this.userStorage = createStorage(pluginConfig.database());
         try {
@@ -192,12 +202,12 @@ public final class AetherPetsRuntime implements AetherPetsAPI.Provider {
 
         this.petManager = new PetManagerImpl(this);
         this.permissionService = new PermissionService(() -> pluginConfig.permissions());
-        this.placeholders = registerPlaceholders();
+        this.placeholderRegistrar.register();
         if (Bukkit.getServer() != null) {
             this.unifiedPermissions = new com.aether.hook.permission.UnifiedPermissionService(plugin);
             this.unifiedPermissions.onPermissionRecalculate(pid -> {
                 permissionService.invalidate(pid);
-                PetMenuGui.markViewerDirty(pid);
+                markMenuViewerDirty(pid);
                 invalidatePlayerPlaceholders(pid);
             });
         }
@@ -207,13 +217,16 @@ public final class AetherPetsRuntime implements AetherPetsAPI.Provider {
         refreshOptionalHooks();
 
         registerDefaultInteractionHandlers();
+        if (ownsReloadCoordinator) {
+            reloadCoordinator.register("runtime", asReloadable());
+        }
         this.petManager.startAutoSaveLoop();
         return true;
     }
 
     private void refreshOptionalHooks() {
         var hooksCfg = pluginConfig.hooks();
-        if (placeholders != null) placeholders.setExportToPapi(hooksCfg.placeholderApiEnabled());
+        placeholderRegistrar.setExportToPapi(hooksCfg.placeholderApiEnabled());
         var policy = hooksCfg.parseExternalPlaceholders() ? PlaceholderPolicy.ALL : PlaceholderPolicy.LOCAL_ONLY;
         AetherPlaceholders.setPolicy(plugin, policy);
         if (messageService != null) messageService.setPlaceholderPolicy(policy);
@@ -229,64 +242,117 @@ public final class AetherPetsRuntime implements AetherPetsAPI.Provider {
         }
     }
 
-    public CompletableFuture<CombinedReloadResult> reloadAllAsync() {
-        return ioExecutor.supplyAsync(() -> {
+    /**
+     * Exposes this runtime's two-phase atomic reload participant for kernel {@link ReloadCoordinator}.
+     */
+    public Reloadable asReloadable() {
+        return () -> {
             var msgRes = messageService.reload();
             PaperDiagnostics.flush(msgRes.diagnostics(), logger);
 
-            skinService.clearCache();
-            CustomItemRegistry.invalidateCache();
-            AetherPetsRuntime.ITEM_FACTORY.clearCache();
             eyeHeightRegistry.loadDefaults(plugin);
-            PluginConfig.ReloadReport cfgReport = pluginConfig.reload();
-            messageService.setDefaultLocale(java.util.Locale.forLanguageTag(
-                AetherDataLayout.normalizeLocale(pluginConfig.main().locale()).replace('_', '-')
-            ));
+            PluginConfig.PreparedReload preparedCfg = pluginConfig.prepareReload();
             if (menuHost != null) {
                 menuHost.reload();
                 for (String w : menuHost.registry().validateMenus()) {
                     logger.warn("[MenuLint] {}", w);
                 }
             }
-            PetMenuGui.invalidateCache();
-            actionRegistry.applyCompiledCatalog(
-                pluginConfig.actionCatalog().blueprints(),
-                pluginConfig.triggers()
+
+            return ReloadPrepared.of(
+                () -> {
+                    skinService.clearCache();
+                    CustomItemRegistry.invalidateCache();
+                    itemFactory.clearCache();
+                    PluginConfig.ReloadReport cfgReport = pluginConfig.commitReload(preparedCfg);
+                    messageService.setDefaultLocale(java.util.Locale.forLanguageTag(
+                        AetherDataLayout.normalizeLocale(pluginConfig.main().locale()).replace('_', '-')
+                    ));
+                    invalidateMenuCache();
+                    actionRegistry.applyCompiledCatalog(
+                        pluginConfig.actionCatalog().blueprints(),
+                        pluginConfig.triggers()
+                    );
+                    if (permissionService != null) {
+                        permissionService.invalidateAll();
+                    }
+                    placeholderRegistrar.invalidateAll();
+                    lastReloadResult.set(new CombinedReloadResult(msgRes, cfgReport, null));
+                },
+                () -> {
+                    Runnable postUpdate = () -> {
+                        refreshOptionalHooks();
+                        petManager.applyPostReloadUpdates();
+                    };
+                    if (scheduler != null) {
+                        scheduler.runGlobal(postUpdate);
+                    } else {
+                        postUpdate.run();
+                    }
+                }
             );
-            if (permissionService != null) {
-                permissionService.invalidateAll();
+        };
+    }
+
+    public CompletableFuture<CombinedReloadResult> reloadAllAsync() {
+        return reloadCoordinator.reloadAsync(ioExecutor).thenApply(report -> {
+            if (report instanceof ReloadReport.AlreadyRunning) {
+                return CombinedReloadResult.alreadyRunning(report);
             }
-            plainDisplayNameCache.clear();
-            plainStatusLabelCache.clear();
-            if (placeholders != null) {
-                placeholders.invalidateTag(null);
+            if (report instanceof ReloadReport.Failure failure) {
+                return CombinedReloadResult.failed(failure);
             }
-            return new CombinedReloadResult(msgRes, cfgReport);
-        }).thenApply(result -> {
-            scheduler.runGlobal(() -> {
-                refreshOptionalHooks();
-                petManager.applyPostReloadUpdates();
-            });
-            return result;
+            CombinedReloadResult captured = lastReloadResult.get();
+            if (captured != null) {
+                return new CombinedReloadResult(captured.messagesResult(), captured.configReport(), report);
+            }
+            return new CombinedReloadResult(
+                new ReloadResult<>(true, false, Map.of(), new ConfigDiagnostics()),
+                new PluginConfig.ReloadReport(true, false, new ConfigDiagnostics(), petManager.getDefinitionCount()),
+                report
+            );
         });
     }
 
+    public Map<String, Object> diagnosticsSnapshot() {
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("definitions", petManager != null ? petManager.getDefinitionCount() : 0);
+        out.put("activePets", petManager != null ? petManager.getActivePetCount() : 0);
+        out.put("actions", actionRegistry != null ? actionRegistry.getIds().size() : 0);
+        out.put("shards", eventLoops != null ? eventLoops.shardCount() : 0);
+        out.put("reloads", reloadCoordinator.reloadCount());
+        return out;
+    }
+
     public void refreshCustomContent() {
-        ITEM_FACTORY.clearCache();
-        PetMenuGui.invalidateCache();
+        itemFactory.clearCache();
+        invalidateMenuCache();
         petManager.applyPostReloadUpdates();
     }
 
     public void invalidatePlayerPlaceholders(@Nullable UUID playerId) {
-        if (placeholders != null && playerId != null) {
-            placeholders.invalidatePlayer(playerId, null);
-        }
+        placeholderRegistrar.invalidatePlayer(playerId);
+    }
+
+    public void invalidateMenuCache() {
+        menuViewerTracker.clearAll();
+    }
+
+    public void clearMenuViewer(UUID uuid) {
+        menuViewerTracker.clear(uuid);
+    }
+
+    public void markMenuViewerDirty(UUID uuid) {
+        menuViewerTracker.markDirty(uuid);
     }
 
     public void disable() {
         try {
             stopServices();
         } finally {
+            if (ownsReloadCoordinator) {
+                reloadCoordinator.clear();
+            }
             if (scheduler != null) scheduler.close();
         }
     }
@@ -300,7 +366,7 @@ public final class AetherPetsRuntime implements AetherPetsAPI.Provider {
             unifiedPermissions = null;
         }
         DeferredPluginHook.detachAll(plugin);
-        PetMenuGui.invalidateCache();
+        invalidateMenuCache();
         if (permissionService != null) {
             permissionService.close();
         }
@@ -345,139 +411,6 @@ public final class AetherPetsRuntime implements AetherPetsAPI.Provider {
         ));
     }
 
-    private CompiledExpansion registerPlaceholders() {
-        var expansion = AetherPlaceholders.register(plugin, "aetherpets", pluginConfig.hooks().placeholderApiEnabled());
-        var cached = CachePolicy.player(3_000);
-        expansion.module("", "core")
-                .global("total_count", CachePolicy.none(), c -> String.valueOf(petManager.getDefinitionCount()))
-                .global("active_count", CachePolicy.none(), c -> String.valueOf(petManager.getActivePetCount()))
-                .player("pet", CachePolicy.none(), c -> selectedId(c.player()))
-                .player("pet_id", CachePolicy.none(), c -> selectedId(c.player()))
-                .player("selected_pet", CachePolicy.none(), c -> selectedId(c.player()))
-                .player("pet_name", cached, c -> {
-                    if (c.player() == null) return "";
-                    UUID ownerId = c.player().getUniqueId();
-                    String petId = resolveSelectedPetId(ownerId);
-                    PetDefinition def = petId != null ? petManager.getDefinition(petId).orElse(null) : null;
-                    return def != null ? plainDisplayName(def.displayName()) : (petId != null ? petId : "");
-                })
-                .player("pet_display", CachePolicy.none(), c -> {
-                    if (c.player() == null) return "";
-                    UUID ownerId = c.player().getUniqueId();
-                    String petId = resolveSelectedPetId(ownerId);
-                    PetDefinition def = petId != null ? petManager.getDefinition(petId).orElse(null) : null;
-                    return def != null ? def.displayName() : (petId != null ? petId : "");
-                })
-                .player("nickname", cached, c -> {
-                    if (c.player() == null) return "";
-                    UUID ownerId = c.player().getUniqueId();
-                    UserPetData data = petManager.getUserData(ownerId).orElse(null);
-                    if (data != null && data.nickname() != null && !data.nickname().isBlank()) {
-                        return data.nickname();
-                    }
-                    String petId = resolveSelectedPetId(ownerId, data);
-                    PetDefinition def = petId != null ? petManager.getDefinition(petId).orElse(null) : null;
-                    return def != null ? plainDisplayName(def.displayName()) : "";
-                })
-                .player("enabled", CachePolicy.none(), c -> {
-                    if (c.player() == null) return "";
-                    UUID ownerId = c.player().getUniqueId();
-                    UserPetData data = petManager.getUserData(ownerId).orElse(null);
-                    boolean enabled = data != null ? data.enabled() : pluginConfig.settings().defaultEnabled();
-                    return String.valueOf(enabled);
-                })
-                .player("enabled_status", CachePolicy.none(), c -> {
-                    if (c.player() == null) return "";
-                    UUID ownerId = c.player().getUniqueId();
-                    UserPetData data = petManager.getUserData(ownerId).orElse(null);
-                    boolean enabled = data != null ? data.enabled() : pluginConfig.settings().defaultEnabled();
-                    Player online = c.onlinePlayer();
-                    Locale locale = online != null ? online.locale() : null;
-                    return plainStatusLabel(locale, enabled);
-                })
-                .player("active", CachePolicy.none(), c -> {
-                    if (c.player() == null) return "";
-                    UUID ownerId = c.player().getUniqueId();
-                    ActivePet activePet = petManager.getActivePet(ownerId).orElse(null);
-                    return String.valueOf(activePet != null && activePet.isSpawned());
-                })
-                .player("nametag_visible", CachePolicy.none(), c -> {
-                    if (c.player() == null) return "";
-                    UUID ownerId = c.player().getUniqueId();
-                    UserPetData data = petManager.getUserData(ownerId).orElse(null);
-                    boolean vis = data != null ? data.nicknameVisible() : pluginConfig.settings().defaultNicknameVisible();
-                    return String.valueOf(vis);
-                })
-                .player("random", CachePolicy.none(), c -> {
-                    if (c.player() == null) return "";
-                    UUID ownerId = c.player().getUniqueId();
-                    UserPetData data = petManager.getUserData(ownerId).orElse(null);
-                    return String.valueOf(data != null && data.randomOnRespawn());
-                })
-                .player("unlocked_count", cached, c -> {
-                    if (c.player() == null) return "";
-                    Player online = c.onlinePlayer();
-                    return online != null ? String.valueOf(petManager.getUnlockedDefinitions(online).size()) : "0";
-                })
-                .player("current_action", CachePolicy.none(), c -> {
-                    if (c.player() == null) return "";
-                    UUID ownerId = c.player().getUniqueId();
-                    ActivePet activePet = petManager.getActivePet(ownerId).orElse(null);
-                    return activePet == null
-                        ? ""
-                        : activePet.actionMachine().getCurrentAction().map(PetAction::id).orElse("");
-                })
-                .pattern("has_pet_{id}", CachePolicy.none(), (c, args) -> {
-                    Player online = c.onlinePlayer();
-                    PetDefinition target = petManager.getDefinition(args.stringAt(0)).orElse(null);
-                    return String.valueOf(online != null && target != null
-                            && permissionService.hasPermission(online, target.permission()));
-                })
-                .register();
-        return expansion;
-    }
-
-    private String selectedId(@Nullable OfflinePlayer player) {
-        return player == null ? "" : java.util.Objects.toString(resolveSelectedPetId(player.getUniqueId()), "");
-    }
-
-    private @Nullable String resolveSelectedPetId(UUID ownerId) {
-        ActivePet activePet = petManager.getActivePet(ownerId).orElse(null);
-        if (activePet != null) {
-            return activePet.definition().id();
-        }
-        UserPetData data = petManager.getUserData(ownerId).orElse(null);
-        return data != null ? data.selectedPetId() : pluginConfig.settings().defaultPet();
-    }
-
-    private @Nullable String resolveSelectedPetId(UUID ownerId, @Nullable UserPetData data) {
-        ActivePet activePet = petManager.getActivePet(ownerId).orElse(null);
-        if (activePet != null) {
-            return activePet.definition().id();
-        }
-        return data != null ? data.selectedPetId() : pluginConfig.settings().defaultPet();
-    }
-
-    private String plainDisplayName(@Nullable String rawDisplayName) {
-        if (rawDisplayName == null || rawDisplayName.isEmpty()) {
-            return "";
-        }
-        return plainDisplayNameCache.computeIfAbsent(
-            rawDisplayName,
-            raw -> PLAIN.serialize(messageService.deserialize(raw))
-        );
-    }
-
-    private String plainStatusLabel(@Nullable Locale locale, boolean enabled) {
-        String langKey = (locale != null ? locale.toLanguageTag() : "_") + (enabled ? "|1" : "|0");
-        return plainStatusLabelCache.computeIfAbsent(
-            langKey,
-            k -> PLAIN.serialize(messageService.deserialize(
-                messageService.raw(locale, enabled ? "status.enabled" : "status.disabled")
-            ))
-        );
-    }
-
     private UserStorage createStorage(DatabaseConfig settings) {
         return switch (settings.normalizedType()) {
             case "SQLITE", "MYSQL", "MARIADB", "POSTGRESQL" ->
@@ -485,6 +418,18 @@ public final class AetherPetsRuntime implements AetherPetsAPI.Provider {
             default ->
                 new YamlUserStorage(plugin.getDataFolder(), ioExecutor);
         };
+    }
+
+    public ReloadCoordinator reloadCoordinator() {
+        return reloadCoordinator;
+    }
+
+    public PacketItemFactory itemFactory() {
+        return itemFactory;
+    }
+
+    public SparrowItems.ViewerRevisionTracker menuViewerTracker() {
+        return menuViewerTracker;
     }
 
     public JavaPlugin plugin() {
@@ -597,7 +542,34 @@ public final class AetherPetsRuntime implements AetherPetsAPI.Provider {
 
     public record CombinedReloadResult(
         ReloadResult<?> messagesResult,
-        PluginConfig.ReloadReport configReport
+        PluginConfig.ReloadReport configReport,
+        @Nullable ReloadReport kernelReport
     ) {
+        public CombinedReloadResult(
+            ReloadResult<?> messagesResult,
+            PluginConfig.ReloadReport configReport
+        ) {
+            this(messagesResult, configReport, null);
+        }
+
+        public boolean alreadyRunning() {
+            return kernelReport instanceof ReloadReport.AlreadyRunning;
+        }
+
+        static CombinedReloadResult alreadyRunning(ReloadReport report) {
+            return new CombinedReloadResult(
+                new ReloadResult<>(false, false, Map.of(), new ConfigDiagnostics()),
+                new PluginConfig.ReloadReport(false, false, new ConfigDiagnostics(), 0),
+                report
+            );
+        }
+
+        static CombinedReloadResult failed(ReloadReport.Failure failure) {
+            return new CombinedReloadResult(
+                new ReloadResult<>(false, false, Map.of(), new ConfigDiagnostics()),
+                new PluginConfig.ReloadReport(false, false, new ConfigDiagnostics(), 0),
+                failure
+            );
+        }
     }
 }

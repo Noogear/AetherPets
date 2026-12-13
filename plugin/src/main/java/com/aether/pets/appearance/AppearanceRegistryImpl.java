@@ -3,6 +3,7 @@ package com.aether.pets.appearance;
 import com.aether.item.GuiItemSpec;
 import com.aether.hook.skin.SkinSource;
 import com.aether.packet.MetadataSchemaRegistry;
+import com.aether.packet.PacketItemFactory;
 import com.aether.pets.api.appearance.*;
 import com.aether.pets.config.MainConfig;
 import com.github.retrooper.packetevents.protocol.entity.axolotl.AxolotlVariants;
@@ -35,11 +36,17 @@ public final class AppearanceRegistryImpl implements AppearanceRegistry {
 
     private final Map<String, AppearanceFactory> factories = new ConcurrentHashMap<>();
     private final EyeHeightRegistry eyeHeightRegistry;
+    private final PacketItemFactory itemFactory;
     private volatile Supplier<MainConfig.VisualSettings> visualSettingsSupplier = () -> MainConfig.VisualSettings.DEFAULT;
     private volatile ClientVersion clientVersion = ClientVersion.V_26_3;
 
     public AppearanceRegistryImpl(EyeHeightRegistry eyeHeightRegistry) {
+        this(eyeHeightRegistry, new PacketItemFactory());
+    }
+
+    public AppearanceRegistryImpl(EyeHeightRegistry eyeHeightRegistry, PacketItemFactory itemFactory) {
         this.eyeHeightRegistry = eyeHeightRegistry;
+        this.itemFactory = itemFactory != null ? itemFactory : new PacketItemFactory();
         registerBuiltins();
     }
 
@@ -82,7 +89,8 @@ public final class AppearanceRegistryImpl implements AppearanceRegistry {
                 asString(spec.properties().get("block")),
                 resolveDisplayTransform(spec, vis),
                 resolveDisplayInterp(spec, vis),
-                buildCommonTraits(spec, clientVersion)
+                buildCommonTraits(spec, clientVersion),
+                itemFactory
             );
         });
 
@@ -96,7 +104,8 @@ public final class AppearanceRegistryImpl implements AppearanceRegistry {
                 asString(spec.properties().get("block")),
                 resolveDisplayTransform(spec, vis),
                 resolveDisplayInterp(spec, vis),
-                buildCommonTraits(spec, clientVersion)
+                buildCommonTraits(spec, clientVersion),
+                itemFactory
             );
         });
 

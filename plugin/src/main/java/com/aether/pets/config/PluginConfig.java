@@ -48,6 +48,15 @@ public final class PluginConfig {
     ) {
     }
 
+    public record PreparedReload(
+        ReloadResult<MainConfig> mainRes,
+        ReloadResult<Map<String, PetDefinition>> petsRes,
+        ActionCatalogLoader.LoadedCatalog nextCatalog,
+        @Nullable Map<String, PetDefinition> nextDefinitions,
+        ConfigDiagnostics combined
+    ) {
+    }
+
     private final ConfigManager configManager;
     private final Path dataDirectory;
     private final ResourceProvider resourceProvider;
@@ -190,7 +199,7 @@ public final class PluginConfig {
             .build();
     }
 
-    public ReloadReport reload() {
+    public PreparedReload prepareReload() {
         ReloadResult<MainConfig> mainRes = mainHandle.reload();
         ReloadResult<Map<String, PetDefinition>> petsRes = petsDirectory.reload();
         ActionCatalogLoader.LoadedCatalog nextCatalog = ActionCatalogLoader.loadFromDirectory(
@@ -200,32 +209,43 @@ public final class PluginConfig {
             schemaRegistry,
             this.messages
         );
-        this.actionCatalog = nextCatalog;
 
         ConfigDiagnostics combined = new ConfigDiagnostics();
         combined.addAll(mainRes.diagnostics());
         combined.addAll(petsRes.diagnostics());
         combined.addAll(nextCatalog.diagnostics());
 
-        if (petsRes.changed() || mainRes.changed()) {
-            this.definitionsById = buildPetIndex(petsRes.value(), combined, this.messages);
+        Map<String, PetDefinition> nextDefinitions = (petsRes.changed() || mainRes.changed())
+            ? buildPetIndex(petsRes.value(), combined, this.messages)
+            : null;
+        return new PreparedReload(mainRes, petsRes, nextCatalog, nextDefinitions, combined);
+    }
+
+    public ReloadReport commitReload(PreparedReload prepared) {
+        this.actionCatalog = prepared.nextCatalog();
+        if (prepared.nextDefinitions() != null) {
+            this.definitionsById = prepared.nextDefinitions();
         }
         catalogRevision.incrementAndGet();
 
-        this.lastDiagnostics = combined;
-        diagnosticConsumer.accept(combined);
+        this.lastDiagnostics = prepared.combined();
+        diagnosticConsumer.accept(prepared.combined());
 
         int count = definitionsById.size();
-        if (petsRes.changed()) {
+        if (prepared.petsRes().changed()) {
             infoSink.accept("通过 aether-config 重新加载了 " + count + " 个宠物模板。");
         }
-        infoSink.accept("通过 aether-config 重新编译了 " + nextCatalog.blueprints().size() + " 个动作脚本。");
+        infoSink.accept("通过 aether-config 重新编译了 " + prepared.nextCatalog().blueprints().size() + " 个动作脚本。");
         return new ReloadReport(
-            mainRes.success() && petsRes.success() && !nextCatalog.diagnostics().hasErrors(),
+            prepared.mainRes().success() && prepared.petsRes().success() && !prepared.nextCatalog().diagnostics().hasErrors(),
             true,
-            combined,
+            prepared.combined(),
             count
         );
+    }
+
+    public ReloadReport reload() {
+        return commitReload(prepareReload());
     }
 
     private static Map<String, PetDefinition> buildPetIndex(

@@ -16,10 +16,9 @@ import com.aether.pets.api.pet.UserPetData;
 import com.aether.pets.pet.PetManagerImpl;
 import com.aether.pets.runtime.AetherPetsRuntime;
 import org.bukkit.entity.Player;
+import org.jetbrains.annotations.Nullable;
 
-import java.util.List;
 import java.util.Locale;
-import java.util.UUID;
 import java.util.function.Function;
 
 /**
@@ -31,8 +30,6 @@ public final class PetMenuGui {
 
     public static final ContextKey<String> PET_ID = ContextKey.of("pet_id", String.class);
 
-    private static final SparrowItems.ViewerRevisionTracker VIEWER_TRACKER = new SparrowItems.ViewerRevisionTracker();
-
     private final AetherPetsRuntime runtime;
     private final Player player;
     private final int initialPage;
@@ -41,18 +38,6 @@ public final class PetMenuGui {
         this.runtime = runtime;
         this.player = player;
         this.initialPage = Math.max(0, page);
-    }
-
-    public static void invalidateCache() {
-        VIEWER_TRACKER.clearAll();
-    }
-
-    public static void clearViewer(UUID uuid) {
-        VIEWER_TRACKER.clear(uuid);
-    }
-
-    public static void markViewerDirty(UUID uuid) {
-        VIEWER_TRACKER.markDirty(uuid);
     }
 
     /**
@@ -66,16 +51,20 @@ public final class PetMenuGui {
     /**
      * Registers all declarative data sources and typed {@code call:} actions on {@code registry}.
      */
-    public static void registerMenuActions(AetherPetsRuntime runtime, MenuRegistry registry) {
+    public static void registerMenuActions(@Nullable AetherPetsRuntime runtime, MenuRegistry registry) {
+        SparrowItems.ViewerRevisionTracker tracker = runtime != null
+            ? runtime.menuViewerTracker()
+            : new SparrowItems.ViewerRevisionTracker();
+
         registry.registerDataSource("pets:unlocked", MenuDataSource.<PetDefinition>ofViewerSignal(
-            VIEWER_TRACKER.signal(),
+            tracker.signal(),
             (viewer, session) -> runtime.petManagerImpl().getUnlockedDefinitions(viewer),
             (viewer, session, def) -> {
                 UserPetData data = runtime.petManagerImpl().getUserData(viewer.getUniqueId()).orElse(null);
                 String selectedId = data != null ? data.selectedPetId() : "";
                 boolean isSelected = def.id().equalsIgnoreCase(selectedId);
                 return EntryData.builder(session)
-                    .prototype(AetherPetsRuntime.ITEM_FACTORY.toBukkit(def.displayItem(), viewer))
+                    .prototype(runtime.itemFactory().toBukkit(def.displayItem(), viewer))
                     .attr(PET_ID, def.id())
                     .remember(def)
                     .var("pet.id", def.id())
@@ -99,7 +88,7 @@ public final class PetMenuGui {
                             MessageBundle.unparsed("pet", petId),
                             MessageBundle.component("pet_name", runtime.messageService().deserialize(rawDisplay))
                         );
-                        markViewerDirty(viewer.getUniqueId());
+                        runtime.markMenuViewerDirty(viewer.getUniqueId());
                         runtime.invalidatePlayerPlaceholders(viewer.getUniqueId());
                         ctx.playSuccessRipple();
                     }, null);
@@ -113,7 +102,7 @@ public final class PetMenuGui {
             boolean current = runtime.petManagerImpl().getUserData(viewer.getUniqueId())
                 .map(UserPetData::enabled).orElse(true);
             runtime.petManagerImpl().setEnabled(viewer, !current);
-            markViewerDirty(viewer.getUniqueId());
+            runtime.markMenuViewerDirty(viewer.getUniqueId());
             runtime.invalidatePlayerPlaceholders(viewer.getUniqueId());
             return ActionResult.OK;
         };
@@ -127,7 +116,7 @@ public final class PetMenuGui {
             boolean current = runtime.petManagerImpl().getUserData(viewer.getUniqueId())
                 .map(UserPetData::randomOnRespawn).orElse(false);
             runtime.petManagerImpl().setRandomOnRespawn(viewer, !current);
-            markViewerDirty(viewer.getUniqueId());
+            runtime.markMenuViewerDirty(viewer.getUniqueId());
             runtime.invalidatePlayerPlaceholders(viewer.getUniqueId());
             return ActionResult.OK;
         };
@@ -151,7 +140,7 @@ public final class PetMenuGui {
             boolean vis = runtime.petManagerImpl().getUserData(viewer.getUniqueId())
                 .map(UserPetData::nicknameVisible).orElse(false);
             runtime.petManagerImpl().setNicknameVisible(viewer, !vis);
-            markViewerDirty(viewer.getUniqueId());
+            runtime.markMenuViewerDirty(viewer.getUniqueId());
             runtime.invalidatePlayerPlaceholders(viewer.getUniqueId());
             return ActionResult.OK;
         };
@@ -167,7 +156,7 @@ public final class PetMenuGui {
         MenuSession session = MenuSession.builder()
             .contextTag("pets")
             .initialPage(initialPage)
-            .viewerSignal(VIEWER_TRACKER.signal())
+            .viewerSignal(runtime.menuViewerTracker().signal())
             .liveVars((viewer, vars) -> {
                 MessageBundle messages = runtime.messageService();
                 Locale locale = viewer.locale();
@@ -211,7 +200,7 @@ public final class PetMenuGui {
                     return false;
                 }
                 if (!runtime.petManagerImpl().tryApplyNickname(viewer, text)) return false;
-                markViewerDirty(viewer.getUniqueId());
+                runtime.markMenuViewerDirty(viewer.getUniqueId());
                 runtime.invalidatePlayerPlaceholders(viewer.getUniqueId());
                 return true;
             }, () -> messages.send(viewer, "pet.rename-cancelled")));
