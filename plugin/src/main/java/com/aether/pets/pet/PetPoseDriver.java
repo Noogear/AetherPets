@@ -1,9 +1,7 @@
 package com.aether.pets.pet;
 
 import com.aether.common.math.FastTrig;
-import com.aether.loop.ShardedEventLoop;
 import com.aether.packet.SpatialViewerTracker;
-import com.aether.packet.WorldSpatialGrid;
 import com.aether.pets.action.ActionContextImpl;
 import com.aether.pets.action.ActionRenderSmoother;
 import com.aether.pets.action.script.ActionTriggerConfig;
@@ -36,7 +34,6 @@ final class PetPoseDriver {
     private final PetAppearance appearance;
     private final VirtualEntityGroup entityGroup;
     private final FloatingNavigatorImpl navigator;
-    private final ShardedEventLoop eventLoop;
     private final OwnerStateChannel stateBuffer;
     private final AtomicBoolean spawned;
 
@@ -69,7 +66,6 @@ final class PetPoseDriver {
         PetAppearance appearance,
         VirtualEntityGroup entityGroup,
         FloatingNavigatorImpl navigator,
-        ShardedEventLoop eventLoop,
         OwnerStateChannel stateBuffer,
         AtomicBoolean spawned,
         World initialWorld,
@@ -80,7 +76,6 @@ final class PetPoseDriver {
         this.appearance = appearance;
         this.entityGroup = entityGroup;
         this.navigator = navigator;
-        this.eventLoop = eventLoop;
         this.stateBuffer = stateBuffer;
         this.spawned = spawned;
         this.phaseSeed = entityGroup.primary().entityId() & 0xFF;
@@ -180,10 +175,10 @@ final class PetPoseDriver {
         var cfg = runtime.pluginConfig();
         MainConfig.PerformanceSettings perfCfg = cfg.performance();
 
-        requestVoxel(state);
         if (!navigator.tickAsync(pet, state, actionRunner.isBlockingMovement())) {
             return;
         }
+        requestVoxel(state);
 
         World nextWorld = navigator.lastWorld();
         if (nextWorld == null) {
@@ -262,18 +257,30 @@ final class PetPoseDriver {
         }
 
         boolean activeAfterTick = actionRunner.hasAnyActiveAction();
-        boolean hasDirty = entityGroup.hasPendingDirty();
-        boolean isIdleStationary = navigator.isOwnerStationary()
-            && !hasActiveAction
-            && !activeAfterTick
-            && !renderSmoother.isRecovering()
-            && !hasDirty
-            && navigator.locomotion().velocityLengthSquared() < 1.0e-4;
-
-        if (hasDirty || !isIdleStationary || (tickCounter % perfCfg.lodIdleIntervalTicks() == 0)) {
-            entityGroup.syncPositionAndDirty(nextX, nextY, nextZ, packetYaw, finalPitch);
+        boolean lodDue = tickCounter % perfCfg.lodIdleIntervalTicks() == 0;
+        boolean shouldSync;
+        if (lodDue) {
+            shouldSync = true;
+        } else {
+            boolean hasDirty = entityGroup.hasPendingDirty();
+            boolean isIdleStationary = navigator.isOwnerStationary()
+                && !hasActiveAction
+                && !activeAfterTick
+                && !renderSmoother.isRecovering()
+                && !hasDirty
+                && navigator.locomotion().velocityLengthSquared() < 1.0e-4;
+            shouldSync = hasDirty || !isIdleStationary;
+        }
+        var locomotion = navigator.locomotion();
+        entityGroup.beginTickBatch();
+        if (shouldSync) {
+            entityGroup.syncPositionAndDirtyDeferred(
+                nextX, nextY, nextZ, packetYaw, finalPitch,
+                locomotion.physicsX(), locomotion.physicsY(), locomotion.physicsZ()
+            );
         }
         actionContext.flushEffects(nextX, nextY, nextZ, finalYaw);
+        entityGroup.flushTickBatch();
     }
 
     void refreshViewersAsync(boolean force) {
@@ -306,19 +313,17 @@ final class PetPoseDriver {
             entityGroup.viewerKeysView()
         );
 
-        for (UUID removedId : diff.removed()) {
-            entityGroup.removeViewer(removedId);
+        if (!diff.removed().isEmpty()) {
+            entityGroup.removeViewers(diff.removed());
         }
-        for (WorldSpatialGrid.ViewerEntry added : diff.added()) {
-            entityGroup.addViewer(
-                added.uuid(),
-                added.user(),
+        if (!diff.added().isEmpty()) {
+            entityGroup.addViewers(
+                diff.added(),
                 renderX,
                 renderY,
                 renderZ,
                 renderYaw,
-                renderPitch,
-                delayTask -> eventLoop.scheduleDelayedMillis(delayTask, 1000L)
+                renderPitch
             );
         }
     }
@@ -335,8 +340,11 @@ final class PetPoseDriver {
     }
 
     private void requestVoxel(OwnerStateChannel.OwnerState state) {
+        if (navigator.isInComfortIdle()) {
+            return;
+        }
         int x = (int) Math.floor(renderX);
-        int y = (int) Math.floor(renderY);
+        int y = (int) Math.floor(navigator.locomotion().physicsY());
         int z = (int) Math.floor(renderZ);
         var current = stateBuffer.voxel();
         UUID id = state.worldId;

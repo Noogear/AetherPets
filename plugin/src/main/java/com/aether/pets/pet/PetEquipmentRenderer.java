@@ -15,6 +15,8 @@ import com.aether.pets.config.MainConfig;
 import com.aether.pets.interaction.DefaultInteractionHandlers;
 import com.aether.pets.packet.VirtualEntityGroup;
 import com.aether.pets.runtime.AetherPetsRuntime;
+import com.github.benmanes.caffeine.cache.Cache;
+import com.github.benmanes.caffeine.cache.Caffeine;
 import com.github.retrooper.packetevents.protocol.attribute.Attributes;
 import com.github.retrooper.packetevents.protocol.entity.data.EntityDataTypes;
 import com.github.retrooper.packetevents.protocol.entity.type.EntityTypes;
@@ -25,6 +27,7 @@ import org.bukkit.entity.Player;
 import org.bukkit.inventory.ItemStack;
 import org.jetbrains.annotations.Nullable;
 
+import java.util.EnumMap;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Supplier;
@@ -34,6 +37,15 @@ import java.util.function.Supplier;
  * application, runtime equipment mutations, and async player-skin refreshes.
  */
 final class PetEquipmentRenderer {
+
+    private static final Cache<String, DecodedEquipment> DECODED_EQUIPMENT_CACHE =
+        Caffeine.newBuilder().maximumSize(1024).build();
+
+    private record DecodedEquipment(
+        ItemStack bukkitItem,
+        com.github.retrooper.packetevents.protocol.item.ItemStack packetItem
+    ) {
+    }
 
     private final AetherPetsRuntime runtime;
     private final PetDefinition definition;
@@ -186,37 +198,74 @@ final class PetEquipmentRenderer {
 
     private void applyTemplateAndUserEquipment(Player owner, @Nullable UserPetData userData) {
         var primary = entityGroup.primary();
-        for (Map.Entry<EquipmentSlot, GuiItemSpec> entry : appearance.equipment().entrySet()) {
-            primary.setEquipment(entry.getKey(), runtime.itemFactory().toPacket(entry.getValue(), owner));
+        Map<EquipmentSlot, com.github.retrooper.packetevents.protocol.item.ItemStack> customBySlot = null;
+        com.github.retrooper.packetevents.protocol.item.ItemStack displayItemOverride = null;
+        if (userData != null) {
+            Map<String, String> scoped = userData.customEquipmentForPet(definition.id());
+            if (!scoped.isEmpty()) {
+                boolean displaySwap = EntityCapabilities.supportsItemDisplaySwap(appearance.entityType());
+                for (Map.Entry<String, String> entry : scoped.entrySet()) {
+                    DecodedEquipment decoded = decodeCustomEquipment(entry.getValue());
+                    if (decoded == null) {
+                        continue;
+                    }
+                    if (displaySwap) {
+                        displayItemOverride = decoded.packetItem();
+                        continue;
+                    }
+                    try {
+                        EquipmentSlot slot = EquipmentSlot.valueOf(entry.getKey());
+                        if (EntityCapabilities.resolveTargetSlot(appearance.entityType(), decoded.bukkitItem(), true)
+                            .filter(slot::equals).isPresent()) {
+                            if (customBySlot == null) {
+                                customBySlot = new EnumMap<>(EquipmentSlot.class);
+                            }
+                            customBySlot.put(slot, decoded.packetItem());
+                        }
+                    } catch (IllegalArgumentException ignored) {
+                    }
+                }
+            }
         }
 
-        if (userData == null) {
-            return;
-        }
-        Map<String, String> scoped = userData.customEquipmentForPet(definition.id());
-        if (scoped.isEmpty()) {
-            return;
-        }
-        for (Map.Entry<String, String> entry : scoped.entrySet()) {
-            ItemStack item = DefaultInteractionHandlers.deserializeItem(entry.getValue());
-            if (item == null || EntityCapabilities.isAir(item.getType())) {
+        for (Map.Entry<EquipmentSlot, GuiItemSpec> entry : appearance.equipment().entrySet()) {
+            if (customBySlot != null && customBySlot.containsKey(entry.getKey())) {
                 continue;
             }
-            if (EntityCapabilities.supportsItemDisplaySwap(appearance.entityType())) {
-                primary.metadata().set(
-                    MetadataSchemaRegistry.ITEM_DISPLAY_ITEM,
-                    EntityDataTypes.ITEMSTACK,
-                    SpigotConversionUtil.fromBukkitItemStack(item)
-                );
-                continue;
-            }
-            try {
-                EquipmentSlot slot = EquipmentSlot.valueOf(entry.getKey());
-                if (EntityCapabilities.resolveTargetSlot(appearance.entityType(), item, true).filter(slot::equals).isPresent()) {
-                    primary.setEquipment(slot, SpigotConversionUtil.fromBukkitItemStack(item));
-                }
-            } catch (IllegalArgumentException ignored) {
+            primary.setEquipment(entry.getKey(), runtime.itemFactory().toPacket(entry.getValue(), owner));
+        }
+        if (displayItemOverride != null) {
+            primary.metadata().set(
+                MetadataSchemaRegistry.ITEM_DISPLAY_ITEM,
+                EntityDataTypes.ITEMSTACK,
+                displayItemOverride
+            );
+        }
+        if (customBySlot != null) {
+            for (Map.Entry<EquipmentSlot, com.github.retrooper.packetevents.protocol.item.ItemStack> entry
+                : customBySlot.entrySet()) {
+                primary.setEquipment(entry.getKey(), entry.getValue());
             }
         }
+    }
+
+    private static @Nullable DecodedEquipment decodeCustomEquipment(@Nullable String base64) {
+        if (base64 == null || base64.isBlank()) {
+            return null;
+        }
+        DecodedEquipment cached = DECODED_EQUIPMENT_CACHE.getIfPresent(base64);
+        if (cached != null) {
+            return cached;
+        }
+        ItemStack item = DefaultInteractionHandlers.deserializeItem(base64);
+        if (item == null || EntityCapabilities.isAir(item.getType())) {
+            return null;
+        }
+        DecodedEquipment decoded = new DecodedEquipment(
+            item,
+            SpigotConversionUtil.fromBukkitItemStack(item)
+        );
+        DECODED_EQUIPMENT_CACHE.put(base64, decoded);
+        return decoded;
     }
 }

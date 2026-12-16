@@ -138,6 +138,10 @@ public final class FloatingNavigatorImpl implements PetNavigator {
         return lastTeleported;
     }
 
+    public boolean isInComfortIdle() {
+        return inComfortIdle;
+    }
+
     /**
      * Lock-free asynchronous navigation step driven by {@link com.aether.runtime.loop.ShardedEventLoop}
      * using pre-sampled triple-buffered {@link OwnerStateChannel.OwnerState}.

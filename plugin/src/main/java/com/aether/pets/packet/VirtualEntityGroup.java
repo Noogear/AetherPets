@@ -2,6 +2,7 @@ package com.aether.pets.packet;
 
 import com.aether.packet.MetadataSchemaRegistry;
 import com.aether.packet.VirtualEntity;
+import com.aether.packet.WorldSpatialGrid;
 
 import com.aether.packet.PacketDispatcher;
 
@@ -35,7 +36,6 @@ import org.jetbrains.annotations.Nullable;
 
 import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
-import java.util.function.Consumer;
 
 /**
  * Composite virtual entity group managing primary entity, mounted {@code TEXT_DISPLAY} nametag,
@@ -202,28 +202,69 @@ public final class VirtualEntityGroup {
         double y,
         double z,
         float yaw,
-        float pitch,
-        @Nullable Consumer<Runnable> scheduleDelayedRemoval
+        float pitch
     ) {
         if (user == null || viewerUsers.putIfAbsent(viewerUuid, user) != null) {
             return;
         }
 
         spawnScratch.clear();
-        primary.appendSpawnPackets(x, y, z, yaw, pitch, spawnScratch);
+        appendGroupSpawnPackets(x, y, z, yaw, pitch);
+        dispatcher.writeAtomicBundle(user, spawnScratch);
+    }
+
+    /**
+     * Batches spawn packet construction for multiple newly added viewers into one shared
+     * atomic bundle broadcast, avoiding per-viewer metadata/equipment serialization.
+     */
+    public void addViewers(
+        List<WorldSpatialGrid.ViewerEntry> entries,
+        double x,
+        double y,
+        double z,
+        float yaw,
+        float pitch
+    ) {
+        if (entries == null || entries.isEmpty()) {
+            return;
+        }
+        List<User> addedUsers = null;
+        for (int i = 0, size = entries.size(); i < size; i++) {
+            WorldSpatialGrid.ViewerEntry entry = entries.get(i);
+            if (entry == null || entry.uuid() == null || entry.user() == null) {
+                continue;
+            }
+            if (viewerUsers.putIfAbsent(entry.uuid(), entry.user()) != null) {
+                continue;
+            }
+            if (addedUsers == null) {
+                addedUsers = new ArrayList<>(size);
+            }
+            addedUsers.add(entry.user());
+        }
+        if (addedUsers == null) {
+            return;
+        }
+
+        spawnScratch.clear();
+        appendGroupSpawnPackets(x, y, z, yaw, pitch);
+        if (addedUsers.size() == 1) {
+            dispatcher.writeAtomicBundle(addedUsers.getFirst(), spawnScratch);
+        } else {
+            dispatcher.broadcastAtomicBundle(addedUsers, spawnScratch);
+        }
+    }
+
+    private void appendGroupSpawnPackets(double x, double y, double z, float yaw, float pitch) {
+        // The primary entity's spawn metadata includes SetPassengers(nametagId); the nametag
+        // must therefore be spawned first or the client drops the rider attachment.
         if (nametag != null) {
             nametag.appendSpawnPackets(x, y, z, 0.0f, 0.0f, spawnScratch);
         }
+        primary.appendSpawnPackets(x, y, z, yaw, pitch, spawnScratch);
         if (hitbox != null) {
             hitbox.appendSpawnPackets(x, y, z, 0.0f, 0.0f, spawnScratch);
         }
-        if (nametag != null) {
-            refreshPassengers();
-            primary.appendDirtyPackets(spawnScratch);
-        }
-
-        dispatcher.writeAtomicBundle(user, spawnScratch);
-
     }
 
     public void removeViewer(UUID viewerUuid) {
@@ -233,13 +274,80 @@ public final class VirtualEntityGroup {
         }
     }
 
+    /**
+     * Removes multiple viewers and sends a single shared {@link WrapperPlayServerDestroyEntities}
+     * packet to all removed users.
+     */
+    public void removeViewers(List<UUID> viewerUuids) {
+        if (viewerUuids == null || viewerUuids.isEmpty() || viewerUsers.isEmpty()) {
+            return;
+        }
+        List<User> removedUsers = null;
+        for (int i = 0, size = viewerUuids.size(); i < size; i++) {
+            UUID viewerUuid = viewerUuids.get(i);
+            if (viewerUuid == null) {
+                continue;
+            }
+            User removed = viewerUsers.remove(viewerUuid);
+            if (removed != null) {
+                if (removedUsers == null) {
+                    removedUsers = new ArrayList<>(size);
+                }
+                removedUsers.add(removed);
+            }
+        }
+        if (removedUsers != null) {
+            dispatcher.broadcastSharedPacket(removedUsers, buildGroupDestroyPacket());
+        }
+    }
+
     public boolean hasPendingDirty() {
         return primary.hasPendingDirty()
             || (nametag != null && nametag.hasPendingDirty())
             || (hitbox != null && hitbox.hasPendingDirty());
     }
 
+    public void beginTickBatch() {
+        tickScratch.clear();
+    }
+
     public void syncPositionAndDirty(double x, double y, double z, float yaw, float pitch) {
+        syncPositionAndDirty(x, y, z, yaw, pitch, x, y, z);
+    }
+
+    /**
+     * Synchronizes primary render position while keeping the interaction hitbox on the
+     * physical simulation position so hover bobbing does not double idle move packets.
+     */
+    public void syncPositionAndDirty(
+        double x,
+        double y,
+        double z,
+        float yaw,
+        float pitch,
+        double hitboxX,
+        double hitboxY,
+        double hitboxZ
+    ) {
+        beginTickBatch();
+        syncPositionAndDirtyDeferred(x, y, z, yaw, pitch, hitboxX, hitboxY, hitboxZ);
+        flushTickBatch();
+    }
+
+    /**
+     * Appends movement and dirty metadata/equipment packets into the current tick scratch list
+     * without broadcasting, allowing callers to merge action effects into the same batch.
+     */
+    public void syncPositionAndDirtyDeferred(
+        double x,
+        double y,
+        double z,
+        float yaw,
+        float pitch,
+        double hitboxX,
+        double hitboxY,
+        double hitboxZ
+    ) {
         this.lastKnownX = x;
         this.lastKnownY = y;
         this.lastKnownZ = z;
@@ -250,24 +358,32 @@ public final class VirtualEntityGroup {
             }
             if (hitbox != null) {
                 hitbox.clearDirtyFlags();
-                hitbox.resetPositionTracking(x, y, z, 0.0f, 0.0f);
+                hitbox.resetPositionTracking(hitboxX, hitboxY, hitboxZ, 0.0f, 0.0f);
             }
             primary.resetPositionTracking(x, y, z, yaw, pitch);
             return;
         }
 
-        tickScratch.clear();
         primary.appendMovePackets(x, y, z, yaw, pitch, tickScratch);
         primary.appendDirtyPackets(tickScratch);
         if (nametag != null) {
             nametag.appendDirtyPackets(tickScratch);
         }
         if (hitbox != null) {
-            hitbox.appendMovePackets(x, y, z, 0.0f, 0.0f, tickScratch);
+            hitbox.appendMovePackets(hitboxX, hitboxY, hitboxZ, 0.0f, 0.0f, tickScratch);
             hitbox.appendDirtyPackets(tickScratch);
         }
+    }
+
+    /**
+     * Broadcasts all packets accumulated in the current tick scratch list in one shared batch.
+     */
+    public void flushTickBatch() {
         if (!tickScratch.isEmpty()) {
-            dispatcher.broadcastSharedBatch(viewerUsers.values(), tickScratch);
+            if (!viewerUsers.isEmpty()) {
+                dispatcher.broadcastSharedBatch(viewerUsers.values(), tickScratch);
+            }
+            tickScratch.clear();
         }
     }
 
@@ -301,12 +417,19 @@ public final class VirtualEntityGroup {
             ));
         }
         dispatcher.broadcastAtomicBundle(viewerUsers.values(), tickScratch);
+        tickScratch.clear();
     }
 
     public void sendAnimation(WrapperPlayServerEntityAnimation.EntityAnimationType type) {
         if (!viewerUsers.isEmpty() && type != null) {
             PacketWrapper<?> packet = buildAnimationPacket(primary.entityId(), type);
             dispatcher.broadcastSharedPacket(viewerUsers.values(), packet);
+        }
+    }
+
+    public void appendAnimation(WrapperPlayServerEntityAnimation.EntityAnimationType type) {
+        if (!viewerUsers.isEmpty() && type != null) {
+            tickScratch.add(buildAnimationPacket(primary.entityId(), type));
         }
     }
 
@@ -337,6 +460,12 @@ public final class VirtualEntityGroup {
         }
     }
 
+    public void appendStatus(int status) {
+        if (!viewerUsers.isEmpty()) {
+            tickScratch.add(new WrapperPlayServerEntityStatus(primary.entityId(), status));
+        }
+    }
+
     public void sendParticle(Particle<?> particle, Vec3 pos, int count, float spread) {
         sendParticle(particle, pos.x(), pos.y(), pos.z(), count, spread);
     }
@@ -346,8 +475,21 @@ public final class VirtualEntityGroup {
     }
 
     public void sendParticle(Particle<?> particle, double x, double y, double z, int count, float spread, float speed) {
-        if (!viewerUsers.isEmpty()) {
+        if (!viewerUsers.isEmpty() && particle != null) {
             dispatcher.broadcastSharedPacket(viewerUsers.values(), new WrapperPlayServerParticle(
+                particle,
+                false,
+                new Vector3d(x, y, z),
+                new Vector3f(spread, spread, spread),
+                speed,
+                count
+            ));
+        }
+    }
+
+    public void appendParticle(Particle<?> particle, double x, double y, double z, int count, float spread, float speed) {
+        if (!viewerUsers.isEmpty() && particle != null) {
+            tickScratch.add(new WrapperPlayServerParticle(
                 particle,
                 false,
                 new Vector3d(x, y, z),
@@ -378,6 +520,22 @@ public final class VirtualEntityGroup {
         }
     }
 
+    public void appendSound(Sound sound, double x, double y, double z, float volume, float pitch) {
+        appendSound(sound, SoundCategory.NEUTRAL, x, y, z, volume, pitch);
+    }
+
+    public void appendSound(Sound sound, SoundCategory category, double x, double y, double z, float volume, float pitch) {
+        if (!viewerUsers.isEmpty() && sound != null) {
+            tickScratch.add(new WrapperPlayServerSoundEffect(
+                sound,
+                category != null ? category : SoundCategory.NEUTRAL,
+                new Vector3d(x, y, z),
+                volume,
+                pitch
+            ));
+        }
+    }
+
     public void refreshPlayerProfile(UserProfile profile) {
         if (!primary.entityType().equals(EntityTypes.MANNEQUIN)) {
             return;
@@ -390,7 +548,7 @@ public final class VirtualEntityGroup {
         destroyAll();
         for (int i = 0, size = snapshot.size(); i < size; i++) {
             Map.Entry<UUID, User> entry = snapshot.get(i);
-            addViewer(entry.getKey(), entry.getValue(), lastKnownX, lastKnownY, lastKnownZ, 0.0f, 0.0f, null);
+            addViewer(entry.getKey(), entry.getValue(), lastKnownX, lastKnownY, lastKnownZ, 0.0f, 0.0f);
         }
     }
 

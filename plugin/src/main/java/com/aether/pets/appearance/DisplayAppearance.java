@@ -28,7 +28,7 @@ public final class DisplayAppearance implements PetAppearance {
     private final double scale;
     private final @Nullable GuiItemSpec displayItem;
     private final byte billboardOrdinal;
-    private final @Nullable String blockStateSpec;
+    private final int globalBlockStateId;
     private final byte itemDisplayTransform;
     private final int interpolationDuration;
     private final List<MetadataTrait> traits;
@@ -72,7 +72,7 @@ public final class DisplayAppearance implements PetAppearance {
         this.scale = scale;
         this.displayItem = displayItem;
         this.billboardOrdinal = billboardOrdinal;
-        this.blockStateSpec = blockStateSpec;
+        this.globalBlockStateId = resolveBlockStateId(blockStateSpec);
         this.itemDisplayTransform = itemDisplayTransform;
         this.interpolationDuration = Math.max(0, interpolationDuration);
         this.traits = List.copyOf(traits);
@@ -130,7 +130,7 @@ public final class DisplayAppearance implements PetAppearance {
         if (entityType.equals(EntityTypes.ITEM_DISPLAY) && displayItem != null) {
             writer.setDisplayItem(itemFactory.toPacket(displayItem, owner), itemDisplayTransform);
         } else if (entityType.equals(EntityTypes.BLOCK_DISPLAY)) {
-            writer.setDisplayBlockState(resolveBlockStateId());
+            writer.setDisplayBlockState(globalBlockStateId);
         }
 
         for (MetadataTrait trait : traits) {
@@ -143,7 +143,7 @@ public final class DisplayAppearance implements PetAppearance {
         // Display entities do not have skeletal poses; ignore safely.
     }
 
-    private int resolveBlockStateId() {
+    private static int resolveBlockStateId(@Nullable String blockStateSpec) {
         if (blockStateSpec != null && !blockStateSpec.isBlank()) {
             try {
                 WrappedBlockState parsed = WrappedBlockState.getByString(blockStateSpec);

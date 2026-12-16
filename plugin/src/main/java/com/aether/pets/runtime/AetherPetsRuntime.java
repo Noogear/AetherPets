@@ -45,7 +45,7 @@ import com.github.retrooper.packetevents.wrapper.play.client.WrapperPlayClientIn
 import com.aether.packet.EntityIdAllocator;
 import com.aether.packet.MetadataSchemaRegistry;
 import com.aether.packet.PacketDispatcher;
-import com.aether.hook.DeferredPluginHook;
+import com.aether.hook.permission.UnifiedPermissionService;
 import com.aether.hook.placeholder.AetherPlaceholders;
 import com.aether.text.placeholder.registry.PlaceholderPolicy;
 import com.aether.item.CustomItemRegistry;
@@ -103,7 +103,7 @@ public final class AetherPetsRuntime implements AetherPetsAPI.Provider {
     private PetManagerImpl petManager;
     private SkinService skinService;
     private PermissionService permissionService;
-    private @Nullable com.aether.hook.permission.UnifiedPermissionService unifiedPermissions;
+    private @Nullable UnifiedPermissionService unifiedPermissions;
     private DeclarativeMenuHost menuHost;
 
     public AetherPetsRuntime(JavaPlugin plugin) {
@@ -201,19 +201,16 @@ public final class AetherPetsRuntime implements AetherPetsAPI.Provider {
         }
 
         this.petManager = new PetManagerImpl(this);
-        this.permissionService = new PermissionService(() -> pluginConfig.permissions());
+        this.unifiedPermissions = Bukkit.getServer() != null ? UnifiedPermissionService.shared(plugin) : null;
+        this.permissionService = new PermissionService(() -> pluginConfig.permissions(), unifiedPermissions);
         this.placeholderRegistrar.register();
-        if (Bukkit.getServer() != null) {
-            this.unifiedPermissions = new com.aether.hook.permission.UnifiedPermissionService(plugin);
-            this.unifiedPermissions.onPermissionRecalculate(pid -> {
+        if (this.unifiedPermissions != null) {
+            this.unifiedPermissions.onPermissionRecalculate(plugin, pid -> {
                 permissionService.invalidate(pid);
                 markMenuViewerDirty(pid);
                 invalidatePlayerPlaceholders(pid);
             });
         }
-        this.interactionRouter.setOwnerPulseSink(
-            (ownerUuid, bit) -> petManager.emitOwnerPulse(ownerUuid, OwnerStateChannel.PULSE_SWING)
-        );
         refreshOptionalHooks();
 
         registerDefaultInteractionHandlers();
@@ -264,6 +261,9 @@ public final class AetherPetsRuntime implements AetherPetsAPI.Provider {
                     skinService.clearCache();
                     CustomItemRegistry.invalidateCache();
                     itemFactory.clearCache();
+                    if (appearanceRegistry != null) {
+                        appearanceRegistry.clearCache();
+                    }
                     PluginConfig.ReloadReport cfgReport = pluginConfig.commitReload(preparedCfg);
                     messageService.setDefaultLocale(java.util.Locale.forLanguageTag(
                         AetherDataLayout.normalizeLocale(pluginConfig.main().locale()).replace('_', '-')
@@ -326,6 +326,9 @@ public final class AetherPetsRuntime implements AetherPetsAPI.Provider {
 
     public void refreshCustomContent() {
         itemFactory.clearCache();
+        if (appearanceRegistry != null) {
+            appearanceRegistry.clearCache();
+        }
         invalidateMenuCache();
         petManager.applyPostReloadUpdates();
     }
@@ -358,14 +361,7 @@ public final class AetherPetsRuntime implements AetherPetsAPI.Provider {
     }
 
     private void stopServices() {
-        if (unifiedPermissions != null) {
-            try {
-                unifiedPermissions.close();
-            } catch (Exception ignored) {
-            }
-            unifiedPermissions = null;
-        }
-        DeferredPluginHook.detachAll(plugin);
+        unifiedPermissions = null;
         invalidateMenuCache();
         if (permissionService != null) {
             permissionService.close();

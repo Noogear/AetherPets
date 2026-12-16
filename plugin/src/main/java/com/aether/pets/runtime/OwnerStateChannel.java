@@ -50,6 +50,10 @@ public final class OwnerStateChannel {
     public void bind(HighFreqPoseChannel pose) { this.pose = pose; }
 
     public void setWorld(World world) {
+        WorldRef current = this.world;
+        if (current != null && current.world() == world) {
+            return;
+        }
         this.world = new WorldRef(world, world.getUID());
     }
 

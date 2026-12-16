@@ -1,5 +1,6 @@
 package com.aether.pets.hook;
 
+import com.aether.hook.permission.UnifiedPermissionService;
 import com.aether.pets.api.pet.PetDefinition;
 import com.aether.pets.config.MainConfig;
 import com.github.benmanes.caffeine.cache.Cache;
@@ -26,10 +27,19 @@ public final class PermissionService {
     private static final long MAX_CACHE_ENTRIES = 4_096L;
 
     private final Supplier<MainConfig.PermissionSettings> settingsSupplier;
+    private final @Nullable UnifiedPermissionService sharedPermissions;
     private final Cache<UUID, CachedUnlockedPets> unlockedCache;
 
     public PermissionService(Supplier<MainConfig.PermissionSettings> settingsSupplier) {
+        this(settingsSupplier, null);
+    }
+
+    public PermissionService(
+        Supplier<MainConfig.PermissionSettings> settingsSupplier,
+        @Nullable UnifiedPermissionService sharedPermissions
+    ) {
         this.settingsSupplier = settingsSupplier;
+        this.sharedPermissions = sharedPermissions;
         this.unlockedCache = Caffeine.newBuilder()
             .maximumSize(MAX_CACHE_ENTRIES)
             .expireAfter(Expiry.<UUID, CachedUnlockedPets>writing((_, _) ->
@@ -60,6 +70,9 @@ public final class PermissionService {
     }
 
     public boolean hasPermission(@Nullable CommandSender sender, @Nullable String permission) {
+        if (sharedPermissions != null) {
+            return sharedPermissions.hasPermission(sender, permission);
+        }
         if (sender == null) {
             return false;
         }

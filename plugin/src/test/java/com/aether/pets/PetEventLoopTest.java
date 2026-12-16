@@ -236,6 +236,11 @@ class PetEventLoopTest {
             }
 
             @Override
+            public void writePacketSilently(PacketWrapper<?> wrapper) {
+                sink.add(wrapper);
+            }
+
+            @Override
             public void flushPackets() {
                 flushes.incrementAndGet();
             }

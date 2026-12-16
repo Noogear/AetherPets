@@ -67,8 +67,18 @@ public final class ScriptedPetAction implements PetAction {
 
         MotionSegment[] segments = plan.motionSegments();
         if (segments.length > 0) {
-            for (MotionSegment seg : segments) {
-                seg.evaluate(ctx, elapsedTicks, limbScratch);
+            boolean batchOverlay = segments.length > 1 && plan.needsLimbScratch();
+            if (batchOverlay) {
+                ctx.beginMetadataOverlay();
+            }
+            try {
+                for (MotionSegment seg : segments) {
+                    seg.evaluate(ctx, elapsedTicks, limbScratch);
+                }
+            } finally {
+                if (batchOverlay) {
+                    ctx.endMetadataOverlay();
+                }
             }
         }
 

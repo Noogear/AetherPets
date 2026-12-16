@@ -102,7 +102,7 @@ public final class ActivePetImpl implements ActivePet {
         );
         this.nametagRenderer = new PetNametagRenderer(runtime, definition, appearance, owner.getName());
         this.poseDriver = new PetPoseDriver(
-            runtime, ownerUuid, appearance, entityGroup, navigator, eventLoop, stateBuffer, spawned, initialWorld, initialSafe
+            runtime, ownerUuid, appearance, entityGroup, navigator, stateBuffer, spawned, initialWorld, initialSafe
         );
 
         equipmentRenderer.initializeVirtualEntity(
@@ -144,7 +144,7 @@ public final class ActivePetImpl implements ActivePet {
         if (dynamic || runtime.pluginConfig().visibility().hideWhenVanished()) {
             metadataTask = runtime.scheduler().runForEntityTimer(owner, task -> {
                 refreshOwnerContext(owner, null);
-                if (dynamic && nametagRenderer.isVisible() && !entityGroup.viewerSnapshot().isEmpty()
+                if (dynamic && nametagRenderer.isVisible() && !entityGroup.viewerKeysView().isEmpty()
                     && nametagRenderer.sampleOnOwnerThread(owner, false)) {
                     eventLoop.execute(() -> {
                         if (spawned.get()) {

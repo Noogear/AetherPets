@@ -171,7 +171,7 @@ interaction:
   equip-filter:
     # 物品过滤模式：BLACK_LIST（禁止下方列表）/ WHITE_LIST（仅允许下方列表）
     filter-mode: BLACK_LIST
-    # 禁止或仅允许穿戴的物品列表（支持原版材质、材质@CustomModelData、#标签 及 CraftEngine/ItemsAdder 等自定义物品 ID）
+    # 禁止或仅允许穿戴的物品列表（支持原版材质、材质@CustomModelData、#标签 及 CraftEngine 自定义物品 ID）
     materials: []
     # 是否禁止穿戴带有自定义名称的物品（防止玩家误将重要或绑定装备给宠物）
     block-named-items: false

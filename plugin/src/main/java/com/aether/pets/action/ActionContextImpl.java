@@ -67,6 +67,7 @@ public final class ActionContextImpl implements ActionContext {
     private double frameOffsetZ;
     private float frameYawOffset;
     private float framePitchOffset;
+    private int metadataOverlayDepth;
 
     // Pre-allocated deferred effect buffers so particles/sounds/animations flush AFTER movement & metadata
     private int effectCount;
@@ -185,6 +186,10 @@ public final class ActionContextImpl implements ActionContext {
         if (count == 0) {
             return;
         }
+        if (entityGroup.viewerKeysView().isEmpty()) {
+            clearPendingEffects();
+            return;
+        }
         double yawRad = Math.toRadians(facingYawDegrees);
         double cos = FastTrig.cos(yawRad);
         double sin = FastTrig.sin(yawRad);
@@ -204,13 +209,13 @@ public final class ActionContextImpl implements ActionContext {
                         double wx = renderX + (-lx * cos - lz * sin);
                         double wy = renderY + ly;
                         double wz = renderZ + (-lx * sin + lz * cos);
-                        entityGroup.sendParticle((Particle<?>) effectPayloads[i], wx, wy, wz, effectInts[i], effectFloatA[i], particleSpeed);
+                        entityGroup.appendParticle((Particle<?>) effectPayloads[i], wx, wy, wz, effectInts[i], effectFloatA[i], particleSpeed);
                     }
                     case EFFECT_SOUND -> {
                         if (!globalCfg.soundEnabled() || globalCfg.soundVolumeScale() <= 0.0f) {
                             continue;
                         }
-                        entityGroup.sendSound(
+                        entityGroup.appendSound(
                             (com.github.retrooper.packetevents.protocol.sound.Sound) effectPayloads[i],
                             renderX,
                             renderY,
@@ -219,10 +224,10 @@ public final class ActionContextImpl implements ActionContext {
                             effectFloatB[i]
                         );
                     }
-                    case EFFECT_ANIMATION -> entityGroup.sendAnimation(
+                    case EFFECT_ANIMATION -> entityGroup.appendAnimation(
                         (WrapperPlayServerEntityAnimation.EntityAnimationType) effectPayloads[i]
                     );
-                    case EFFECT_STATUS -> entityGroup.sendStatus(effectInts[i]);
+                    case EFFECT_STATUS -> entityGroup.appendStatus(effectInts[i]);
                     default -> {
                     }
                 }
@@ -264,7 +269,10 @@ public final class ActionContextImpl implements ActionContext {
             return;
         }
         MetadataContainer meta = entityGroup.primary().metadata();
-        meta.beginOverlay();
+        boolean scoped = metadataOverlayDepth == 0;
+        if (scoped) {
+            meta.beginOverlay();
+        }
         try {
             switch (limb) {
                 case HEAD -> meta.setArmorStandHeadRotation(xDeg, yDeg, zDeg);
@@ -275,34 +283,61 @@ public final class ActionContextImpl implements ActionContext {
                 case RIGHT_LEG -> meta.setArmorStandRightLegRotation(xDeg, yDeg, zDeg);
             }
         } finally {
-            meta.endOverlay();
+            if (scoped) {
+                meta.endOverlay();
+            }
+        }
+    }
+
+    @Override
+    public void beginMetadataOverlay() {
+        if (metadataOverlayDepth++ == 0) {
+            entityGroup.primary().metadata().beginOverlay();
+        }
+    }
+
+    @Override
+    public void endMetadataOverlay() {
+        if (metadataOverlayDepth > 0 && --metadataOverlayDepth == 0) {
+            entityGroup.primary().metadata().endOverlay();
         }
     }
 
     @Override
     public void setPose(EntityPose pose) {
         MetadataContainer meta = entityGroup.primary().metadata();
-        meta.beginOverlay();
+        boolean scoped = metadataOverlayDepth == 0;
+        if (scoped) {
+            meta.beginOverlay();
+        }
         try {
             pet.appearance().applyPose(meta, pose);
         } finally {
-            meta.endOverlay();
+            if (scoped) {
+                meta.endOverlay();
+            }
         }
     }
 
     @Override
     public void applyTraitOverlay(MetadataTrait trait) {
         MetadataContainer meta = entityGroup.primary().metadata();
-        meta.beginOverlay();
+        boolean scoped = metadataOverlayDepth == 0;
+        if (scoped) {
+            meta.beginOverlay();
+        }
         try {
             trait.apply(meta, entityType);
         } finally {
-            meta.endOverlay();
+            if (scoped) {
+                meta.endOverlay();
+            }
         }
     }
 
     @Override
     public void clearTraitOverlays() {
+        metadataOverlayDepth = 0;
         entityGroup.primary().metadata().clearOverlays();
     }
 
@@ -415,13 +450,18 @@ public final class ActionContextImpl implements ActionContext {
             return;
         }
         MetadataContainer meta = entityGroup.primary().metadata();
-        meta.beginOverlay();
+        boolean scoped = metadataOverlayDepth == 0;
+        if (scoped) {
+            meta.beginOverlay();
+        }
         try {
             meta.setDisplayInterpolation(0, interpolationDuration, 0);
             meta.setDisplayScale(scaleX, scaleY, scaleZ);
             meta.setDisplayLeftRotation(rotX, rotY, rotZ, rotW);
         } finally {
-            meta.endOverlay();
+            if (scoped) {
+                meta.endOverlay();
+            }
         }
     }
 

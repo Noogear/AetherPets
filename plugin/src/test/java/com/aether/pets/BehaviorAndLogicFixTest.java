@@ -545,6 +545,47 @@ class BehaviorAndLogicFixTest {
             "Mid-action stop must ease back rather than snap directly to 0");
     }
 
+    @Test
+    void nestedMetadataOverlayBatchingPreservesBaseStateAndRevertsCleanly() {
+        MetadataSchemaRegistry schema = new MetadataSchemaRegistry(ServerVersion.V_26_3);
+        VirtualEntityGroup standGroup = new VirtualEntityGroup(
+            new EntityIdAllocator(), schema, new PacketDispatcher(), EntityTypes.ARMOR_STAND
+        );
+        MetadataContainer meta = standGroup.primary().metadata();
+        meta.setArmorStandHeadRotation(5f, 0f, 0f);
+        meta.drainDirty();
+
+        PetAppearance standApp = new AppearanceRegistryImpl(new EyeHeightRegistry()).resolve(spec("armor_stand", false));
+        ActionContextImpl ctx = new ActionContextImpl(new NavStubPet(null, standApp), standGroup, false, null);
+
+        ctx.beginMetadataOverlay();
+        try {
+            ctx.setArmorStandLimb(ActionContext.Limb.HEAD, 20f, 0f, 0f);
+            ctx.beginMetadataOverlay();
+            try {
+                ctx.setArmorStandLimb(ActionContext.Limb.LEFT_ARM, -30f, 0f, 0f);
+            } finally {
+                ctx.endMetadataOverlay();
+            }
+            ctx.setArmorStandLimb(ActionContext.Limb.RIGHT_ARM, 45f, 0f, 0f);
+        } finally {
+            ctx.endMetadataOverlay();
+        }
+
+        assertTrue(meta.hasOverlayAt(MetadataSchemaRegistry.ARMOR_STAND_HEAD_ROT));
+        assertTrue(meta.hasOverlayAt(MetadataSchemaRegistry.ARMOR_STAND_LEFT_ARM_ROT));
+        assertTrue(meta.hasOverlayAt(MetadataSchemaRegistry.ARMOR_STAND_RIGHT_ARM_ROT));
+
+        meta.drainDirty();
+        ctx.clearTraitOverlays();
+        assertFalse(meta.hasOverlayAt(MetadataSchemaRegistry.ARMOR_STAND_HEAD_ROT));
+        assertFalse(meta.hasOverlayAt(MetadataSchemaRegistry.ARMOR_STAND_LEFT_ARM_ROT));
+        assertFalse(meta.hasOverlayAt(MetadataSchemaRegistry.ARMOR_STAND_RIGHT_ARM_ROT));
+        List<EntityData<?>> reverted = meta.drainDirty();
+        assertTrue(reverted.stream().anyMatch(d -> d.getIndex() == MetadataSchemaRegistry.ARMOR_STAND_HEAD_ROT),
+            "Clearing batched overlays must restore base head rotation");
+    }
+
     private static AppearanceRegistry.AppearanceSpec spec(String entity, boolean baby) {
         return new AppearanceRegistry.AppearanceSpec(
             "auto", entity, 1.0, true, false, baby, false, false, false, null, null, Map.of(), Map.of()

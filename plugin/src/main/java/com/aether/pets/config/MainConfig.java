@@ -662,7 +662,7 @@ public record MainConfig(
     public record EquipFilterSettings(
         @Comment("物品过滤模式：BLACK_LIST（禁止下方列表）/ WHITE_LIST（仅允许下方列表）")
         @Default("BLACK_LIST") FilterMode filterMode,
-        @Comment("禁止或仅允许穿戴的物品列表（支持原版材质、材质@CustomModelData、#标签 与 CraftEngine/ItemsAdder 等自定义物品）")
+        @Comment("禁止或仅允许穿戴的物品列表（支持原版材质、材质@CustomModelData、#标签 与 CraftEngine 自定义物品）")
         CompiledItemMatcher materials,
         @Comment("是否禁止穿戴带自定义名称的物品（防误投重要/绑定装备）")
         @Default("false") boolean blockNamedItems,

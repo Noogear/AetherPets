@@ -37,6 +37,23 @@ final class PetNametagRenderer {
     private volatile @Nullable String[] lastDisplayExtVals;
     private volatile @Nullable String[] lastFormatExtVals;
     private volatile @Nullable Component ownerThreadRenderedNametag;
+    private volatile @Nullable Component staticDisplayNameComponent;
+    private volatile @Nullable AppliedNametag lastAppliedNametag;
+    private volatile boolean lastAppliedVisible;
+
+    private record AppliedNametag(
+        VirtualEntityGroup group,
+        Component component,
+        float yOffset,
+        float scale,
+        byte billboard,
+        int lineWidth,
+        int backgroundArgb,
+        byte textOpacity,
+        boolean shadow,
+        boolean seeThrough
+    ) {
+    }
 
     PetNametagRenderer(
         AetherPetsRuntime runtime,
@@ -48,7 +65,7 @@ final class PetNametagRenderer {
         this.definition = definition;
         this.appearance = appearance;
         this.cachedOwnerName = initialOwnerName;
-        this.compiledDisplayName = CompiledPlaceholderTemplate.compile(
+        this.compiledDisplayName = CompiledPlaceholderTemplate.compileCached(
             MessageBundle.normalizePlaceholders(definition.displayName(), TagResolver.empty())
         );
     }
@@ -115,6 +132,11 @@ final class PetNametagRenderer {
     void apply(VirtualEntityGroup entityGroup, @Nullable String nickname, boolean visible) {
         MainConfig.NametagSettings style = runtime.pluginConfig().nametag();
         if (!visible) {
+            if (!lastAppliedVisible && lastAppliedNametag == null) {
+                return;
+            }
+            lastAppliedVisible = false;
+            lastAppliedNametag = null;
             entityGroup.configureNametag(null, 0.0f, 1.0f, style);
             return;
         }
@@ -137,13 +159,30 @@ final class PetNametagRenderer {
                 ? style.markerYOffset()
                 : style.yOffset());
         float tagScale = (float) Math.max(style.minScale(), appearance.scale() + style.scaleBonus());
+        AppliedNametag next = new AppliedNametag(
+            entityGroup,
+            component,
+            yOffset,
+            tagScale,
+            style.billboard().ordinalByte(),
+            style.lineWidth(),
+            style.backgroundArgb(),
+            style.textOpacity(),
+            style.shadow(),
+            style.seeThrough()
+        );
+        if (lastAppliedVisible && next.equals(lastAppliedNametag)) {
+            return;
+        }
         entityGroup.configureNametag(component, yOffset, tagScale, style);
+        lastAppliedNametag = next;
+        lastAppliedVisible = true;
     }
 
     private CompiledPlaceholderTemplate ensureCompiledNametagFormat(MainConfig.NametagSettings style) {
         String rawFmt = style.format();
         if (!Objects.equals(rawFmt, this.cachedNametagFormatRaw)) {
-            this.compiledNametagFormat = CompiledPlaceholderTemplate.compile(
+            this.compiledNametagFormat = CompiledPlaceholderTemplate.compileCached(
                 MessageBundle.normalizePlaceholders(rawFmt, TagResolver.empty())
             );
             this.cachedNametagFormatRaw = rawFmt;
@@ -164,9 +203,19 @@ final class PetNametagRenderer {
         @Nullable String[] fmtVals
     ) {
         var mm = MiniMessage.miniMessage();
-        Component petDisplay = (extBackend != null && dispVals != null && !compiledDisplayName.isStatic())
-            ? compiledDisplayName.renderComponentFromValues(dispVals, extBackend, ownerForNativeTags, ownerForNativeTags, mm)
-            : runtime.messageService().deserialize(definition.displayName());
+        Component petDisplay;
+        if (extBackend != null && dispVals != null && !compiledDisplayName.isStatic()) {
+            petDisplay = compiledDisplayName.renderComponentFromValues(dispVals, extBackend, ownerForNativeTags, ownerForNativeTags, mm);
+        } else if (compiledDisplayName.isStatic()) {
+            Component cached = staticDisplayNameComponent;
+            if (cached == null) {
+                cached = runtime.messageService().deserialize(definition.displayName());
+                staticDisplayNameComponent = cached;
+            }
+            petDisplay = cached;
+        } else {
+            petDisplay = runtime.messageService().deserialize(definition.displayName());
+        }
         boolean allowMini = runtime.pluginConfig().nickname().allowMiniMessage();
         boolean hasCustomNick = nickname != null && !nickname.isBlank();
 

@@ -35,6 +35,7 @@ import java.util.function.Supplier;
 public final class AppearanceRegistryImpl implements AppearanceRegistry {
 
     private final Map<String, AppearanceFactory> factories = new ConcurrentHashMap<>();
+    private final Map<AppearanceSpec, PetAppearance> appearanceCache = new ConcurrentHashMap<>();
     private final EyeHeightRegistry eyeHeightRegistry;
     private final PacketItemFactory itemFactory;
     private volatile Supplier<MainConfig.VisualSettings> visualSettingsSupplier = () -> MainConfig.VisualSettings.DEFAULT;
@@ -52,12 +53,18 @@ public final class AppearanceRegistryImpl implements AppearanceRegistry {
 
     public void setVisualSettingsSupplier(@Nullable Supplier<MainConfig.VisualSettings> visualSettingsSupplier) {
         this.visualSettingsSupplier = visualSettingsSupplier != null ? visualSettingsSupplier : () -> MainConfig.VisualSettings.DEFAULT;
+        appearanceCache.clear();
     }
 
     public void setClientVersion(@Nullable ClientVersion clientVersion) {
         if (clientVersion != null) {
             this.clientVersion = clientVersion;
+            appearanceCache.clear();
         }
+    }
+
+    public void clearCache() {
+        appearanceCache.clear();
     }
 
     private void registerBuiltins() {
@@ -128,6 +135,10 @@ public final class AppearanceRegistryImpl implements AppearanceRegistry {
     }
 
     public PetAppearance resolve(AppearanceSpec spec) {
+        PetAppearance cached = appearanceCache.get(spec);
+        if (cached != null) {
+            return cached;
+        }
         String key = spec.appearanceType() != null ? spec.appearanceType().toLowerCase(Locale.ROOT) : "auto";
         if (key.equals("auto")) {
             EntityType type = resolveEntityType(spec.entityTypeName());
@@ -144,12 +155,15 @@ public final class AppearanceRegistryImpl implements AppearanceRegistry {
             }
         }
         AppearanceFactory factory = factories.getOrDefault(key, factories.get("mob"));
-        return factory.create(spec);
+        PetAppearance created = factory.create(spec);
+        PetAppearance existing = appearanceCache.putIfAbsent(spec, created);
+        return existing != null ? existing : created;
     }
 
     @Override
     public void register(String typeId, AppearanceFactory factory) {
         factories.put(typeId.toLowerCase(Locale.ROOT), factory);
+        appearanceCache.clear();
     }
 
     @Override

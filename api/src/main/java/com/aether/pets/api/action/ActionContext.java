@@ -32,6 +32,14 @@ public interface ActionContext {
 
     void setArmorStandLimb(Limb limb, float xDeg, float yDeg, float zDeg);
 
+    /** Opens an outer metadata overlay scope so multiple limb/pose writes batch under one overlay. */
+    default void beginMetadataOverlay() {
+    }
+
+    /** Closes the outer metadata overlay scope opened by {@link #beginMetadataOverlay()}. */
+    default void endMetadataOverlay() {
+    }
+
     void setPose(EntityPose pose);
 
     void applyTraitOverlay(MetadataTrait trait);

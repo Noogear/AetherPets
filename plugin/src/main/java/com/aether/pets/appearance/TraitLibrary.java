@@ -14,94 +14,54 @@ import java.util.function.Consumer;
  */
 public final class TraitLibrary {
 
+    private static final MetadataTrait INVISIBLE_TRUE = new SimpleTrait("invisible", (writer, type) -> writer.setInvisible(true));
+    private static final MetadataTrait INVISIBLE_FALSE = new SimpleTrait("invisible", (writer, type) -> writer.setInvisible(false));
+    private static final MetadataTrait GLOWING_TRUE = new SimpleTrait("glowing", (writer, type) -> writer.setGlowing(true));
+    private static final MetadataTrait GLOWING_FALSE = new SimpleTrait("glowing", (writer, type) -> writer.setGlowing(false));
+    private static final MetadataTrait BABY_TRUE = new SimpleTrait("baby", (writer, type) -> {
+        int index = EntityCapabilities.babyMetadataIndex(type);
+        if (index >= 0) {
+            writer.setCustomRaw(index, EntityDataTypes.BOOLEAN, true);
+        }
+    });
+    private static final MetadataTrait BABY_FALSE = new SimpleTrait("baby", (writer, type) -> {
+        int index = EntityCapabilities.babyMetadataIndex(type);
+        if (index >= 0) {
+            writer.setCustomRaw(index, EntityDataTypes.BOOLEAN, false);
+        }
+    });
+    private static final MetadataTrait ELYTRA_FLYING_TRUE = new SimpleTrait("elytra_flying", (writer, type) -> writer.setElytraFlying(true));
+    private static final MetadataTrait ELYTRA_FLYING_FALSE = new SimpleTrait("elytra_flying", (writer, type) -> writer.setElytraFlying(false));
+    private static final MetadataTrait TAMED_TRUE = new SimpleTrait("tamed", (writer, type) -> writer.setTamed(true));
+    private static final MetadataTrait TAMED_FALSE = new SimpleTrait("tamed", (writer, type) -> writer.setTamed(false));
+    private static final MetadataTrait SITTING_TRUE = new SimpleTrait("sitting", (writer, type) -> writer.setSitting(true));
+    private static final MetadataTrait SITTING_FALSE = new SimpleTrait("sitting", (writer, type) -> writer.setSitting(false));
+
     private TraitLibrary() {
     }
 
     public static MetadataTrait invisible(boolean invisible) {
-        return new MetadataTrait() {
-            @Override
-            public String id() {
-                return "invisible";
-            }
-
-            @Override
-            public void apply(MetadataContainer writer, EntityType entityType) {
-                writer.setInvisible(invisible);
-            }
-        };
+        return invisible ? INVISIBLE_TRUE : INVISIBLE_FALSE;
     }
 
     public static MetadataTrait glowing(boolean glowing) {
-        return new MetadataTrait() {
-            @Override
-            public String id() {
-                return "glowing";
-            }
-
-            @Override
-            public void apply(MetadataContainer writer, EntityType entityType) {
-                writer.setGlowing(glowing);
-            }
-        };
+        return glowing ? GLOWING_TRUE : GLOWING_FALSE;
     }
 
     public static MetadataTrait baby(boolean baby) {
-        return new MetadataTrait() {
-            @Override
-            public String id() {
-                return "baby";
-            }
-
-            @Override
-            public void apply(MetadataContainer writer, EntityType entityType) {
-                int index = EntityCapabilities.babyMetadataIndex(entityType);
-                if (index >= 0) {
-                    writer.setCustomRaw(index, EntityDataTypes.BOOLEAN, baby);
-                }
-            }
-        };
+        return baby ? BABY_TRUE : BABY_FALSE;
     }
 
     public static MetadataTrait elytraFlying(boolean flying) {
-        return new MetadataTrait() {
-            @Override
-            public String id() {
-                return "elytra_flying";
-            }
-
-            @Override
-            public void apply(MetadataContainer writer, EntityType entityType) {
-                writer.setElytraFlying(flying);
-            }
-        };
+        return flying ? ELYTRA_FLYING_TRUE : ELYTRA_FLYING_FALSE;
     }
 
-        public static MetadataTrait tamed(boolean tamed) {
-        return new MetadataTrait() {
-            @Override
-            public String id() {
-                return "tamed";
-            }
-
-            @Override
-            public void apply(MetadataContainer writer, EntityType entityType) {
-                writer.setTamed(tamed);
-            }
-        };
+    public static MetadataTrait tamed(boolean tamed) {
+        return tamed ? TAMED_TRUE : TAMED_FALSE;
     }
 
     public static MetadataTrait sitting(boolean sitting) {
-        return new MetadataTrait() {
-            @Override
-            public String id() {
-                return "sitting";
-            }
-
-            @Override
-            public void apply(MetadataContainer writer, EntityType entityType) {
-                writer.setSitting(sitting);
-            }
-        };
+        return sitting ? SITTING_TRUE : SITTING_FALSE;
     }
 
     public static MetadataTrait pose(EntityPose pose) {
@@ -196,5 +156,17 @@ public final class TraitLibrary {
                 applier.accept(writer);
             }
         };
+    }
+
+    @FunctionalInterface
+    private interface TraitApplier {
+        void apply(MetadataContainer writer, EntityType entityType);
+    }
+
+    private record SimpleTrait(String id, TraitApplier applier) implements MetadataTrait {
+        @Override
+        public void apply(MetadataContainer writer, EntityType entityType) {
+            applier.apply(writer, entityType);
+        }
     }
 }

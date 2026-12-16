@@ -498,6 +498,10 @@ public final class PetManagerImpl implements PetManager {
 
     public void applyPostReloadUpdates() {
         runtime.interactionRouter().setDebounceWindowMs(runtime.pluginConfig().interaction().debounceMs());
+        var appearanceRegistry = runtime.appearanceRegistryImpl();
+        if (appearanceRegistry != null) {
+            appearanceRegistry.clearCache();
+        }
         startAutoSaveLoop();
 
         for (Map.Entry<UUID, ActivePetImpl> entry : List.copyOf(activePets.entrySet())) {
