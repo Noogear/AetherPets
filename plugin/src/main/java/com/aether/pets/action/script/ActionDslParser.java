@@ -9,6 +9,8 @@ import com.aether.item.GuiItemSpec;
 import com.aether.packet.MetadataSchemaRegistry;
 import com.aether.pets.api.action.ActionContext;
 import com.aether.pets.appearance.AppearanceRegistryImpl;
+import com.aether.registry.SchemaDescriptor;
+import com.aether.registry.TypeBuilder;
 import com.aether.runtime.PaperMaterials;
 import com.github.retrooper.packetevents.protocol.entity.pose.EntityPose;
 import com.github.retrooper.packetevents.protocol.particle.Particle;
@@ -31,7 +33,61 @@ import java.util.Map;
  */
 final class ActionDslParser {
 
+    record DslLineInput(
+        String actionId,
+        String rawLine,
+        String[] tokens,
+        String path,
+        SourceSpan span,
+        ActionTriggerConfig.GlobalSettings global,
+        MetadataSchemaRegistry schema,
+        ConfigDiagnostics diagnostics,
+        @Nullable MessageBundle messages
+    ) {}
+
+    private static final TypeBuilder<DslLineInput, @Nullable ActionOp> VERBS = createVerbBuilder();
+
     private ActionDslParser() {
+    }
+
+    static TypeBuilder<DslLineInput, @Nullable ActionOp> typeBuilder() {
+        return VERBS;
+    }
+
+    static List<SchemaDescriptor> schemas() {
+        return VERBS.schemas();
+    }
+
+    private static TypeBuilder<DslLineInput, @Nullable ActionOp> createVerbBuilder() {
+        var b = new TypeBuilder<DslLineInput, @Nullable ActionOp>();
+        b.register(in -> parseSound(in.actionId(), in.rawLine(), in.tokens(), in.path(), in.span(), in.global(), in.schema(), in.diagnostics(), in.messages()),
+            verbSchema("sound", "sound <id> [volume] [pitch]", "Play a sound effect"), "sound");
+        b.register(in -> parseParticle(in.actionId(), in.rawLine(), in.tokens(), in.path(), in.span(), in.global(), in.diagnostics(), in.messages()),
+            verbSchema("particle", "particle <type> [count] [spread] [dy]", "Spawn pet-local particles"), "particle");
+        b.register(in -> parsePose(in.actionId(), in.tokens(), in.path(), in.span(), in.diagnostics(), in.messages()),
+            verbSchema("pose", "pose <entity_pose|reset>", "Apply a temporary entity pose"), "pose");
+        b.register(in -> parseTrait(in.actionId(), in.tokens(), in.path(), in.span(), in.diagnostics(), in.messages()),
+            verbSchema("trait", "trait <name|reset>", "Apply a whitelisted metadata trait"), "trait");
+        b.register(in -> parseStatus(in.actionId(), in.tokens(), in.path(), in.span(), in.diagnostics(), in.messages()),
+            verbSchema("status", "status <status_name>", "Emit a whitelisted entity status"), "status");
+        b.register(in -> parseAnimation(in.actionId(), in.tokens(), in.path(), in.span(), in.diagnostics(), in.messages()),
+            verbSchema("anim", "anim <swing_main|swing_off|hurt|crit|magic_crit>", "Play an entity animation packet"), "anim");
+        b.register(in -> parseEquipment(in.actionId(), in.rawLine(), in.tokens(), in.path(), in.span(), in.diagnostics(), in.messages()),
+            verbSchema("equip", "equip <slot> <item_spec|clear>", "Temporarily override an equipment slot"), "equip");
+        b.register(in -> parseLimb(in.actionId(), in.rawLine(), in.tokens(), in.path(), in.span(), in.diagnostics(), in.messages()),
+            verbSchema("limb", "limb <part> <x> <y> <z>", "Rotate an armor stand limb"), "limb");
+        b.register(in -> parseDisplay(in.tokens()),
+            verbSchema("display", "display <scale|rot|reset> ...", "Transform an item/block display"), "display");
+        return b;
+    }
+
+    private static SchemaDescriptor verbSchema(String id, String template, String summary) {
+        return SchemaDescriptor.builder(id)
+                .category("pet_script_verb")
+                .owner("aetherpets")
+                .template(template)
+                .summary(summary)
+                .build();
     }
 
     static @Nullable ActionOp compileLine(
@@ -49,26 +105,17 @@ final class ActionDslParser {
         }
         String[] tokens = rawLine.trim().split("\\s+");
         String verb = tokens[0].toLowerCase(Locale.ROOT);
-        return switch (verb) {
-            case "sound" -> parseSound(actionId, rawLine, tokens, path, span, global, schema, diagnostics, messages);
-            case "particle" -> parseParticle(actionId, rawLine, tokens, path, span, global, diagnostics, messages);
-            case "pose" -> parsePose(actionId, tokens, path, span, diagnostics, messages);
-            case "trait" -> parseTrait(actionId, tokens, path, span, diagnostics, messages);
-            case "status" -> parseStatus(actionId, tokens, path, span, diagnostics, messages);
-            case "anim" -> parseAnimation(actionId, tokens, path, span, diagnostics, messages);
-            case "equip" -> parseEquipment(actionId, rawLine, tokens, path, span, diagnostics, messages);
-            case "limb" -> parseLimb(actionId, rawLine, tokens, path, span, diagnostics, messages);
-            case "display" -> parseDisplay(tokens);
-            default -> {
-                diagnostics.warn(
-                    DiagnosticCategory.SCHEMA, span, path,
-                    ActionScriptCompiler.diag(messages, "diagnostics.action-unknown-op", "Action '{id}' unknown script verb '{verb}'")
-                        .replace("{id}", actionId)
-                        .replace("{verb}", verb)
-                );
-                yield null;
-            }
-        };
+        var entry = VERBS.findEntry(verb).orElse(null);
+        if (entry == null) {
+            diagnostics.warn(
+                DiagnosticCategory.SCHEMA, span, path,
+                ActionScriptCompiler.diag(messages, "diagnostics.action-unknown-op", "Action '{id}' unknown script verb '{verb}'")
+                    .replace("{id}", actionId)
+                    .replace("{verb}", verb)
+            );
+            return null;
+        }
+        return entry.factory().apply(new DslLineInput(actionId, rawLine, tokens, path, span, global, schema, diagnostics, messages));
     }
 
     private static @Nullable ActionOp parseSound(

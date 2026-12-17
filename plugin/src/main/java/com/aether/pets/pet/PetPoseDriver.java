@@ -2,6 +2,7 @@ package com.aether.pets.pet;
 
 import com.aether.common.math.FastTrig;
 import com.aether.packet.SpatialViewerTracker;
+import com.aether.packet.WorldSpatialGrid;
 import com.aether.pets.action.ActionContextImpl;
 import com.aether.pets.action.ActionRenderSmoother;
 import com.aether.pets.action.script.ActionTriggerConfig;
@@ -16,9 +17,12 @@ import com.aether.pets.packet.VirtualEntityGroup;
 import com.aether.pets.runtime.AetherPetsRuntime;
 import com.aether.pets.runtime.OwnerStateChannel;
 import com.aether.pets.runtime.VoxelPassabilityMask;
+import com.aether.runtime.PlayerVisibility;
 import com.github.retrooper.packetevents.protocol.entity.type.EntityTypes;
 import org.bukkit.World;
 
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Locale;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -313,12 +317,29 @@ final class PetPoseDriver {
             entityGroup.viewerKeysView()
         );
 
-        if (!diff.removed().isEmpty()) {
-            entityGroup.removeViewers(diff.removed());
+        List<UUID> removed = diff.removed();
+        List<WorldSpatialGrid.ViewerEntry> added = diff.added();
+        if (runtime.pluginConfig().visibility().hideWhenVanished()) {
+            var hiddenExisting = entityGroup.viewerKeysView().stream()
+                .filter(id -> !PlayerVisibility.canSeeAsync(id, ownerUuid))
+                .toList();
+            if (!hiddenExisting.isEmpty()) {
+                var merged = new ArrayList<UUID>(removed.size() + hiddenExisting.size());
+                merged.addAll(removed);
+                merged.addAll(hiddenExisting);
+                removed = merged;
+            }
+            if (!added.isEmpty()) {
+                added = added.stream().filter(e -> PlayerVisibility.canSeeAsync(e.uuid(), ownerUuid)).toList();
+            }
         }
-        if (!diff.added().isEmpty()) {
+
+        if (!removed.isEmpty()) {
+            entityGroup.removeViewers(removed);
+        }
+        if (!added.isEmpty()) {
             entityGroup.addViewers(
-                diff.added(),
+                added,
                 renderX,
                 renderY,
                 renderZ,

@@ -1,9 +1,12 @@
 package com.aether.pets.action.script;
 
+import com.aether.packet.MetadataSchemaRegistry;
 import com.aether.pets.api.appearance.MetadataTrait;
 import com.aether.pets.appearance.EntityCapabilities;
 import com.aether.pets.appearance.TraitLibrary;
-import com.aether.packet.MetadataSchemaRegistry;
+import com.aether.registry.RegistrationHandle;
+import com.aether.registry.SchemaDescriptor;
+import com.aether.registry.TypeRegistry;
 import com.github.retrooper.packetevents.protocol.entity.armadillo.ArmadilloState;
 import com.github.retrooper.packetevents.protocol.entity.data.EntityDataTypes;
 import com.github.retrooper.packetevents.protocol.entity.sniffer.SnifferState;
@@ -11,24 +14,44 @@ import com.github.retrooper.packetevents.protocol.entity.type.EntityType;
 import com.github.retrooper.packetevents.protocol.entity.type.EntityTypes;
 import org.jetbrains.annotations.Nullable;
 
-import java.util.HashMap;
+import java.util.List;
 import java.util.Locale;
-import java.util.Map;
 import java.util.Set;
 
 /**
- * Protocol-safe whitelist mapping semantic trait and entity status names to precompiled
- * metadata overlays and target entity guards, preventing invalid raw-index client disconnects.
+ * {@link TypeRegistry}-backed protocol-safe whitelist mapping semantic trait and entity status names
+ * to precompiled metadata overlays and target entity guards, preventing invalid raw-index client disconnects.
  */
 public final class NamedTraitRegistry {
 
     public record TraitBinding(
         String canonicalName,
         MetadataTrait trait,
-        @Nullable Set<EntityType> allowedEntities
-    ) {
+        @Nullable Set<EntityType> allowedEntities,
+        List<String> aliases
+    ) implements SchemaDescriptor.Described {
+        public TraitBinding(String canonicalName, MetadataTrait trait, @Nullable Set<EntityType> allowedEntities) {
+            this(canonicalName, trait, allowedEntities, List.of());
+        }
+
+        public TraitBinding {
+            aliases = aliases == null ? List.of() : List.copyOf(aliases);
+        }
+
         public boolean supports(EntityType type) {
             return allowedEntities == null || allowedEntities.contains(type);
+        }
+
+        @Override
+        public SchemaDescriptor schema() {
+            var builder = SchemaDescriptor.builder(canonicalName)
+                    .aliases(aliases)
+                    .category("pet_trait")
+                    .owner("aetherpets");
+            if (allowedEntities != null) {
+                builder.meta("allowedEntities", allowedEntities.stream().map(e -> e.getName().toString()).sorted().toList());
+            }
+            return builder.build();
         }
     }
 
@@ -36,17 +59,29 @@ public final class NamedTraitRegistry {
         String canonicalName,
         int statusId,
         @Nullable Set<EntityType> allowedEntities
-    ) {
+    ) implements SchemaDescriptor.Described {
         public boolean supports(EntityType type) {
             return allowedEntities == null || allowedEntities.contains(type);
         }
+
+        @Override
+        public SchemaDescriptor schema() {
+            var builder = SchemaDescriptor.builder(canonicalName)
+                    .category("pet_status")
+                    .owner("aetherpets")
+                    .meta("statusId", statusId);
+            if (allowedEntities != null) {
+                builder.meta("allowedEntities", allowedEntities.stream().map(e -> e.getName().toString()).sorted().toList());
+            }
+            return builder.build();
+        }
     }
 
-    private static final Map<String, TraitBinding> TRAITS = new HashMap<>();
-    private static final Map<String, StatusBinding> STATUSES = new HashMap<>();
+    private static final TypeRegistry<TraitBinding> TRAITS = new TypeRegistry<>();
+    private static final TypeRegistry<StatusBinding> STATUSES = new TypeRegistry<>();
 
     static {
-        registerTrait("elytra_flying", TraitLibrary.elytraFlying(true));
+        registerTrait("elytra_flying", List.of("elytra=true"), TraitLibrary.elytraFlying(true));
         registerTrait("allay_dancing", TraitLibrary.customRaw(MetadataSchemaRegistry.ALLAY_DANCING, EntityDataTypes.BOOLEAN, true), EntityTypes.ALLAY);
         registerTrait("armadillo_state=ROLLING", TraitLibrary.armadilloState(ArmadilloState.ROLLING.name()), EntityTypes.ARMADILLO);
         registerTrait("armadillo_state=SCARED", TraitLibrary.armadilloState(ArmadilloState.SCARED.name()), EntityTypes.ARMADILLO);
@@ -77,8 +112,8 @@ public final class NamedTraitRegistry {
         registerTrait("axolotl_play_dead", TraitLibrary.customRaw(MetadataSchemaRegistry.AXOLOTL_PLAYING_DEAD, EntityDataTypes.BOOLEAN, true), EntityTypes.AXOLOTL);
         registerTrait("pufferfish_state=1", TraitLibrary.customRaw(MetadataSchemaRegistry.PUFFERFISH_STATE, EntityDataTypes.INT, 1), EntityTypes.PUFFERFISH);
         registerTrait("pufferfish_state=2", TraitLibrary.customRaw(MetadataSchemaRegistry.PUFFERFISH_STATE, EntityDataTypes.INT, 2), EntityTypes.PUFFERFISH);
-        registerTrait("shulker_peek=55", TraitLibrary.customRaw(MetadataSchemaRegistry.SHULKER_PEEK, EntityDataTypes.BYTE, (byte) 55), EntityTypes.SHULKER);
-        registerTrait("shulker_peek=0", TraitLibrary.customRaw(MetadataSchemaRegistry.SHULKER_PEEK, EntityDataTypes.BYTE, (byte) 0), EntityTypes.SHULKER);
+        registerTrait("shulker_peek=55", List.of("shulker_peek=open"), TraitLibrary.customRaw(MetadataSchemaRegistry.SHULKER_PEEK, EntityDataTypes.BYTE, (byte) 55), EntityTypes.SHULKER);
+        registerTrait("shulker_peek=0", List.of("shulker_peek=closed"), TraitLibrary.customRaw(MetadataSchemaRegistry.SHULKER_PEEK, EntityDataTypes.BYTE, (byte) 0), EntityTypes.SHULKER);
 
         registerTrait("enderman_stare", TraitLibrary.custom("enderman_stare", w -> {
             w.setCustomRaw(MetadataSchemaRegistry.ENDERMAN_SCREAMING, EntityDataTypes.BOOLEAN, true);
@@ -95,11 +130,6 @@ public final class NamedTraitRegistry {
         registerTrait("strider_shaking", TraitLibrary.customRaw(MetadataSchemaRegistry.STRIDER_SHAKING, EntityDataTypes.BOOLEAN, true), EntityTypes.STRIDER);
         registerTrait("wolf_begging", TraitLibrary.customRaw(MetadataSchemaRegistry.WOLF_BEGGING, EntityDataTypes.BOOLEAN, true), EntityTypes.WOLF);
 
-        // Aliases for ergonomic script authoring
-        aliasTrait("elytra=true", "elytra_flying");
-        aliasTrait("shulker_peek=open", "shulker_peek=55");
-        aliasTrait("shulker_peek=closed", "shulker_peek=0");
-
         registerStatus("WOLF_SHAKE", MetadataSchemaRegistry.STATUS_WOLF_SHAKE, EntityTypes.WOLF);
         registerStatus("WARDEN_TENDRIL", MetadataSchemaRegistry.STATUS_WARDEN_TENDRIL, EntityTypes.WARDEN);
         registerStatus("WARDEN_SONIC", MetadataSchemaRegistry.STATUS_WARDEN_SONIC, EntityTypes.WARDEN);
@@ -114,7 +144,19 @@ public final class NamedTraitRegistry {
     private NamedTraitRegistry() {
     }
 
-    private static void registerTrait(String key, MetadataTrait trait, EntityType... allowed) {
+    public static TypeRegistry<TraitBinding> traitRegistry() {
+        return TRAITS;
+    }
+
+    public static TypeRegistry<StatusBinding> statusRegistry() {
+        return STATUSES;
+    }
+
+    public static RegistrationHandle registerTrait(String key, MetadataTrait trait, EntityType... allowed) {
+        return registerTrait(key, List.of(), trait, allowed);
+    }
+
+    public static RegistrationHandle registerTrait(String key, List<String> aliases, MetadataTrait trait, EntityType... allowed) {
         String normalized = key.toLowerCase(Locale.ROOT);
         Set<EntityType> set = allowed.length == 0 ? null : Set.of(allowed);
         MetadataTrait guarded = set == null ? trait : new MetadataTrait() {
@@ -130,34 +172,23 @@ public final class NamedTraitRegistry {
                 }
             }
         };
-        TRAITS.put(normalized, new TraitBinding(normalized, guarded, set));
+        TraitBinding binding = new TraitBinding(normalized, guarded, set, aliases);
+        return TRAITS.register(normalized, binding, "aetherpets", TypeRegistry.DEFAULT_PRIORITY, aliases);
     }
 
-    private static void aliasTrait(String alias, String target) {
-        TraitBinding binding = TRAITS.get(target.toLowerCase(Locale.ROOT));
-        if (binding != null) {
-            TRAITS.put(alias.toLowerCase(Locale.ROOT), binding);
-        }
-    }
-
-    private static void registerStatus(String key, int statusId, EntityType... allowed) {
-        String normalized = key.toUpperCase(Locale.ROOT);
+    public static RegistrationHandle registerStatus(String key, int statusId, EntityType... allowed) {
+        String canonical = key.toUpperCase(Locale.ROOT);
         Set<EntityType> set = allowed.length == 0 ? null : Set.of(allowed);
-        STATUSES.put(normalized, new StatusBinding(normalized, statusId, set));
+        StatusBinding binding = new StatusBinding(canonical, statusId, set);
+        return STATUSES.register(canonical, binding, "aetherpets", TypeRegistry.DEFAULT_PRIORITY, List.of());
     }
 
     public static @Nullable TraitBinding findTrait(@Nullable String name) {
-        if (name == null || name.isBlank()) {
-            return null;
-        }
-        return TRAITS.get(name.trim().toLowerCase(Locale.ROOT));
+        return TRAITS.find(name).orElse(null);
     }
 
     public static @Nullable StatusBinding findStatus(@Nullable String name) {
-        if (name == null || name.isBlank()) {
-            return null;
-        }
-        return STATUSES.get(name.trim().toUpperCase(Locale.ROOT));
+        return STATUSES.find(name).orElse(null);
     }
 
     public static boolean supportsLiving(EntityType type) {

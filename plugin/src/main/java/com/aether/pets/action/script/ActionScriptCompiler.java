@@ -23,13 +23,17 @@ import java.util.function.Supplier;
  */
 public final class ActionScriptCompiler {
 
-    private static final Set<String> ACTION_KEYS = Set.of(
+    private static final Set<String> CORE_ACTION_KEYS = Set.of(
         "enabled", "category", "description", "priority", "duration",
         "blocking-movement", "suppress-bobbing", "stop-when", "entities",
-        "timeline", "repeat", "motion", "native",
-        // Native parameterization keys
-        "radius", "windup", "strike", "recover", "lunge", "lunge-ahead", "sound", "particle"
+        "timeline", "repeat", "motion", "native"
     );
+
+    private static Set<String> validActionKeys() {
+        Set<String> all = new LinkedHashSet<>(CORE_ACTION_KEYS);
+        all.addAll(NativeActionCompiler.registeredParamKeys());
+        return all;
+    }
 
     private ActionScriptCompiler() {
     }
@@ -85,7 +89,7 @@ public final class ActionScriptCompiler {
         if (!sec.getBoolean("enabled", true)) {
             return Optional.empty();
         }
-        sec.warnUnknownKeys(ACTION_KEYS);
+        sec.warnUnknownKeys(validActionKeys());
 
         ActionCategory category = sec.getEnum("category", ActionCategory.class, ActionCategory.EMOTE);
         String description = sec.getString("description", "");
@@ -118,10 +122,10 @@ public final class ActionScriptCompiler {
 
         String nativeKind = sec.getString("native", null);
         if (nativeKind != null && !nativeKind.isBlank()) {
-            Supplier<PetAction> nativeFactory = NativeActionCompiler.compile(
+            NativeActionCompiler.CompiledNative compiled = NativeActionCompiler.compile(
                 id, nativeKind.trim(), sec, duration, global, schema, diagnostics, messages
             );
-            if (nativeFactory == null) {
+            if (compiled == null) {
                 return Optional.empty();
             }
             return Optional.of(new CompiledActionBlueprint(
@@ -130,14 +134,14 @@ public final class ActionScriptCompiler {
                 description,
                 priority,
                 duration,
-                "dash_strike".equalsIgnoreCase(nativeKind.trim()) || blockingMovement,
+                compiled.blockingMovement() || blockingMovement,
                 suppressBobbing,
                 stopOnOwnerMove,
                 dedicated,
                 List.of(),
                 List.of(),
                 List.of(),
-                nativeFactory
+                compiled.factory()
             ));
         }
 

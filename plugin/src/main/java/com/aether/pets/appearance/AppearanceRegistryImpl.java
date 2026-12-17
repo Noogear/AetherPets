@@ -6,6 +6,11 @@ import com.aether.packet.MetadataSchemaRegistry;
 import com.aether.packet.PacketItemFactory;
 import com.aether.pets.api.appearance.*;
 import com.aether.pets.config.MainConfig;
+import com.aether.registry.RegistrationHandle;
+import com.aether.registry.SchemaDescriptor;
+import com.aether.registry.SchemaDescriptor.FieldDescriptor;
+import com.aether.registry.SchemaDescriptor.ParamKind;
+import com.aether.registry.TypeRegistry;
 import com.github.retrooper.packetevents.protocol.entity.axolotl.AxolotlVariants;
 import com.github.retrooper.packetevents.protocol.entity.cat.CatVariants;
 import com.github.retrooper.packetevents.protocol.entity.data.EntityDataTypes;
@@ -34,7 +39,19 @@ import java.util.function.Supplier;
  */
 public final class AppearanceRegistryImpl implements AppearanceRegistry {
 
-    private final Map<String, AppearanceFactory> factories = new ConcurrentHashMap<>();
+    public record AppearanceTypeEntry(
+        String id,
+        AppearanceFactory factory,
+        SchemaDescriptor schema
+    ) implements SchemaDescriptor.Described {
+        public AppearanceTypeEntry {
+            id = TypeRegistry.normalizeKey(id);
+            factory = Objects.requireNonNull(factory, "factory");
+            schema = schema != null ? schema : SchemaDescriptor.minimal(id, List.of());
+        }
+    }
+
+    private final TypeRegistry<AppearanceTypeEntry> factories = new TypeRegistry<>();
     private final Map<AppearanceSpec, PetAppearance> appearanceCache = new ConcurrentHashMap<>();
     private final EyeHeightRegistry eyeHeightRegistry;
     private final PacketItemFactory itemFactory;
@@ -77,14 +94,20 @@ public final class AppearanceRegistryImpl implements AppearanceRegistry {
             buildCommonTraits(spec, clientVersion),
             convertEquipment(spec.equipment()),
             visualSettingsSupplier.get().armorStandPoses()
-        ));
+        ), "aetherpets", TypeRegistry.DEFAULT_PRIORITY, appearanceSchema("armor_stand", List.of(
+            FieldDescriptor.bool("small", false, false),
+            FieldDescriptor.bool("arms", false, false),
+            FieldDescriptor.bool("marker", false, true)
+        )));
 
         register("player", spec -> new PlayerAppearance(
             spec.scale(),
             spec.skin(),
             buildCommonTraits(spec, clientVersion),
             convertEquipment(spec.equipment())
-        ));
+        ), "aetherpets", TypeRegistry.DEFAULT_PRIORITY, appearanceSchema("player", List.of(
+            FieldDescriptor.string("skin", false)
+        )));
 
         register("item_display", spec -> {
             MainConfig.VisualSettings vis = visualSettingsSupplier.get();
@@ -99,7 +122,12 @@ public final class AppearanceRegistryImpl implements AppearanceRegistry {
                 buildCommonTraits(spec, clientVersion),
                 itemFactory
             );
-        });
+        }, "aetherpets", TypeRegistry.DEFAULT_PRIORITY, appearanceSchema("item_display", List.of(
+            FieldDescriptor.of("display-item", ParamKind.ITEM_SPEC, false),
+            FieldDescriptor.integer("billboard", false, 0, 0.0, 3.0),
+            FieldDescriptor.string("item-display-transform", false),
+            FieldDescriptor.integer("interpolation-duration", false, 2, 0.0, 100.0)
+        )));
 
         register("block_display", spec -> {
             MainConfig.VisualSettings vis = visualSettingsSupplier.get();
@@ -114,7 +142,11 @@ public final class AppearanceRegistryImpl implements AppearanceRegistry {
                 buildCommonTraits(spec, clientVersion),
                 itemFactory
             );
-        });
+        }, "aetherpets", TypeRegistry.DEFAULT_PRIORITY, appearanceSchema("block_display", List.of(
+            FieldDescriptor.of("block", ParamKind.MATERIAL, false),
+            FieldDescriptor.integer("billboard", false, 0, 0.0, 3.0),
+            FieldDescriptor.integer("interpolation-duration", false, 2, 0.0, 100.0)
+        )));
 
         register("mob", spec -> {
             EntityType entityType = resolveEntityType(spec.entityTypeName());
@@ -131,7 +163,22 @@ public final class AppearanceRegistryImpl implements AppearanceRegistry {
                 buildCommonTraits(spec, clientVersion),
                 convertEquipment(spec.equipment())
             );
-        });
+        }, "aetherpets", TypeRegistry.DEFAULT_PRIORITY, appearanceSchema("mob", List.of(
+            FieldDescriptor.of("entity-type", ParamKind.ENTITY_TYPE, true),
+            FieldDescriptor.bool("baby", false, false),
+            FieldDescriptor.bool("tamed", false, false),
+            FieldDescriptor.bool("sitting", false, false)
+        )));
+    }
+
+    private static SchemaDescriptor appearanceSchema(String id, List<FieldDescriptor> fields) {
+        return SchemaDescriptor.builder(id)
+                .category("pet_appearance")
+                .owner("aetherpets")
+                .field(FieldDescriptor.number("scale", false, 1.0, 0.05, 16.0))
+                .field(FieldDescriptor.bool("visible", false, true))
+                .fields(fields)
+                .build();
     }
 
     public PetAppearance resolve(AppearanceSpec spec) {
@@ -154,26 +201,57 @@ public final class AppearanceRegistryImpl implements AppearanceRegistry {
                 key = "mob";
             }
         }
-        AppearanceFactory factory = factories.getOrDefault(key, factories.get("mob"));
+        AppearanceFactory factory = factories.find(key)
+                .or(() -> factories.find("mob"))
+                .map(AppearanceTypeEntry::factory)
+                .orElseThrow();
         PetAppearance created = factory.create(spec);
         PetAppearance existing = appearanceCache.putIfAbsent(spec, created);
         return existing != null ? existing : created;
     }
 
+    public RegistrationHandle register(
+            String typeId,
+            AppearanceFactory factory,
+            String owner,
+            int priority,
+            @Nullable SchemaDescriptor schema,
+            String... aliases
+    ) {
+        String norm = TypeRegistry.normalizeKey(typeId);
+        List<String> aliasList = aliases == null ? List.of() : List.of(aliases);
+        SchemaDescriptor desc = schema != null ? schema : SchemaDescriptor.minimal(norm, aliasList);
+        RegistrationHandle handle = factories.register(norm, new AppearanceTypeEntry(norm, factory, desc), owner, priority, aliasList);
+        appearanceCache.clear();
+        return () -> {
+            handle.close();
+            appearanceCache.clear();
+        };
+    }
+
+    public TypeRegistry<AppearanceTypeEntry> typeRegistry() {
+        return factories;
+    }
+
+    public int unregisterOwner(@Nullable String owner) {
+        int removed = factories.unregisterOwner(owner);
+        if (removed > 0) appearanceCache.clear();
+        return removed;
+    }
+
     @Override
     public void register(String typeId, AppearanceFactory factory) {
-        factories.put(typeId.toLowerCase(Locale.ROOT), factory);
-        appearanceCache.clear();
+        register(typeId, factory, "external", TypeRegistry.DEFAULT_PRIORITY + 1, null);
     }
 
     @Override
     public Optional<AppearanceFactory> get(String typeId) {
-        return Optional.ofNullable(factories.get(typeId.toLowerCase(Locale.ROOT)));
+        return factories.find(typeId).map(AppearanceTypeEntry::factory);
     }
 
     @Override
     public Set<String> registeredTypes() {
-        return Set.copyOf(factories.keySet());
+        return factories.primaryKeys();
     }
 
     public static Optional<EntityType> resolveEntityTypeOptional(String rawName) {

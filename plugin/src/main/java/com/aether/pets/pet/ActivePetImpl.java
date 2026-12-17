@@ -18,6 +18,7 @@ import com.aether.pets.navigation.FloatingNavigatorImpl;
 import com.aether.pets.packet.VirtualEntityGroup;
 import com.aether.pets.runtime.AetherPetsRuntime;
 import com.aether.pets.runtime.OwnerStateChannel;
+import com.aether.runtime.PlayerVisibility;
 import com.aether.runtime.spatial.AsyncSpatialEngine;
 import com.aether.runtime.spatial.HighFreqPoseChannel;
 import com.github.retrooper.packetevents.protocol.player.EquipmentSlot;
@@ -192,7 +193,7 @@ public final class ActivePetImpl implements ActivePet {
         var scale = owner.getAttribute(Attribute.SCALE);
         stateBuffer.setScale(scale == null ? 1 : scale.getValue());
         stateBuffer.setHidden((visibility.hideWhenInvisible() && owner.isInvisible())
-            || (visibility.hideWhenVanished() && isVanished(owner))
+            || (visibility.hideWhenVanished() && PlayerVisibility.isVanished(owner))
             || visibility.isGameModeHidden(owner.getGameMode())
             || !runtime.pluginConfig().settings().isWorldAllowed(currentWorld.getName()));
     }
@@ -214,19 +215,6 @@ public final class ActivePetImpl implements ActivePet {
         } else if (runtime.plugin().isEnabled()) {
             runtime.scheduler().runForEntity(owner, task, null);
         }
-    }
-
-    @SuppressWarnings("deprecation") // SuperVanish/PremiumVanish standard Bukkit metadata interop
-    private static boolean isVanished(Player owner) {
-        if (!owner.hasMetadata("vanished")) {
-            return false;
-        }
-        for (var mv : owner.getMetadata("vanished")) {
-            if (mv.asBoolean()) {
-                return true;
-            }
-        }
-        return false;
     }
 
     public PacketItemFactory itemFactory() {
